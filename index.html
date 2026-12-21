@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dutch lessons</title>
+<meta name="theme-color" content="#16324a">
+<meta name="description" content="Slow spoken Dutch lessons for a total beginner.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <header class="canal">
+    <p class="top"><b>Dutch lessons</b><span id="count"></span></p>
+    <div class="row" id="houses" tabindex="0" aria-label="Weeks 1 to 24"></div>
+  </header>
+  <div class="page">
+    <section class="next" id="next"></section>
+    <label class="switch"><input type="checkbox" id="hands"><span class="track"></span><span><b>Hands-free</b><small>It listens and moves on by itself. Keep the screen on.</small></span></label>
+    <h2>Your weeks</h2>
+    <div id="stages"></div>
+    <h2>Settings</h2>
+    <details><summary>Check my mic and voice</summary><div class="in" id="mic"></div></details>
+    <details><summary>About me</summary><div class="in" id="about"></div></details>
+    <details><summary>Speaking speed</summary><div class="in" id="speed"></div></details>
+    <details id="saveBox"><summary>Saving to GitHub</summary><div class="in"><div id="gh"></div><p id="syncMsg" role="status"></p></div></details>
+  </div>
+</main>
+
+<main id="lesson" hidden>
+  <div class="bar"><button id="quit" aria-label="Stop this session">Stop</button><div class="prog"><i id="prog"></i></div><span id="step"></span></div>
+  <div class="stage" id="stage">
+    <p class="kick" id="kick"></p>
+    <p class="big" id="big" lang="nl"></p>
+    <p class="sub" id="sub"></p>
+    <p class="tip" id="tip"></p>
+    <div class="opts" id="opts"></div>
+    <div class="fb" id="fb" role="status"></div>
+  </div>
+  <div class="ctl">
+    <p id="status"></p>
+    <div class="side" id="side"></div>
+    <div id="mainbtn"></div>
+  </div>
+</main>
+<script src="lessons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
