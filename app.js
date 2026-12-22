@@ -120,7 +120,34 @@ function voiceFor(lang) {
   return null;
 }
 const RATE = () => get('set:rate', 90) / 100;
+// Recordings, looked up without worrying about capitals or full stops
+const clipKey = t => t.toLowerCase().replace(/[.!?]+$/, '').trim();
+const CLIPS = {};
+for (const [t, f] of Object.entries(AUDIO)) if (!CLIPS[clipKey(t)]) CLIPS[clipKey(t)] = 'audio/' + f + '.mp3';
+const player = new Audio(), ready = {}; // one player for everything, because iPhones only let a player start by itself once a tap has used it
+player.preload = 'auto';
+let endClip = null;
+const session = t => { try { navigator.audioSession.type = t; } catch (e) {} }; // stops the mic leaving the sound quiet
+async function preload(list) { for (const t of list) { const c = CLIPS[clipKey(t)]; if (c && !ready[c]) try { const r = await fetch(c); if (r.ok) ready[c] = URL.createObjectURL(await r.blob()); } catch (e) { return; } } }
+function hush() { if (synth) synth.cancel(); player.pause(); if (endClip) { const f = endClip; endClip = null; f(); } }
+const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+function unlock() { player.src = SILENCE; const p = player.play(); if (p) p.catch(() => {}); if (synth) synth.speak(new SpeechSynthesisUtterance(' ')); }
 function speak(text, lang, slow) {
+  const c = lang === 'nl' && CLIPS[clipKey(text)];
+  if (!c) return phoneVoice(text, lang, slow);
+  hush();
+  return new Promise(res => {
+    let done = false, dog;
+    const fin = () => { if (done) return; done = true; clearTimeout(dog); if (endClip === fin) endClip = null; player.onended = player.onerror = null; res(); };
+    const bad = () => { if (done) return; done = true; clearTimeout(dog); if (endClip === fin) endClip = null; phoneVoice(text, lang, slow).then(res); };
+    endClip = fin; player.onended = fin; player.onerror = bad;
+    player.src = ready[c] || c;
+    player.defaultPlaybackRate = player.playbackRate = Math.min(1.3, RATE() / .9) * (slow ? .7 : 1);
+    dog = setTimeout(fin, 12000);
+    const p = player.play(); if (p) p.catch(e => { if (e.name !== 'AbortError') bad(); });
+  });
+}
+function phoneVoice(text, lang, slow) {
   return new Promise(res => {
     if (!synth || !text) return res();
     synth.cancel();
@@ -139,15 +166,17 @@ function speak(text, lang, slow) {
 
 /* ---------- Listening ---------- */
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let micOff = Rec ? '' : 'This browser can\'t listen. On your iPhone, open the app in Safari.';
+const fromHome = navigator.standalone === true;
+let micOff = fromHome ? 'Say it out loud, then check yourself.' : Rec ? '' : 'This browser can\'t listen, so say it out loud and check yourself.';
+session('playback');
 let rec = null;
 function listen(lang, onPart) {
   return new Promise(res => {
-    if (synth) synth.cancel();
+    hush(); session('play-and-record');
     const r = rec = new Rec();
     r.lang = lang === 'nl' ? 'nl-NL' : 'en-GB'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = false;
     let alts = [], err = '', done = false, quiet;
-    const fin = () => { if (done) return; done = true; clearTimeout(cap); clearTimeout(quiet); if (rec === r) rec = null; res({ alts, err }); };
+    const fin = () => { if (done) return; done = true; clearTimeout(cap); clearTimeout(quiet); if (rec === r) rec = null; try { r.abort(); } catch (e) {} session('playback'); res({ alts, err }); };
     const stop = () => { try { r.stop(); } catch (e) {} setTimeout(fin, 1500); };
     const cap = setTimeout(stop, 9000);
     r.onresult = e => {
@@ -183,7 +212,7 @@ const waitAct = async () => { const a = await new Promise(r => { click = r; }); 
 // Wait for something, but let a button press cut in
 async function either(p) {
   const r = await Promise.race([p.then(v => ({ v })), new Promise(res => { click = res; }).then(act => ({ act }))]);
-  if (r.act) { if (synth) synth.cancel(); if (rec) { const x = rec; rec = null; try { x.abort(); } catch (e) {} } if (r.act === 'quit') throw QUIT; }
+  if (r.act) { hush(); if (rec) { const x = rec; rec = null; try { x.abort(); } catch (e) {} } if (r.act === 'quit') throw QUIT; }
   click = null;
   return r;
 }
@@ -369,10 +398,10 @@ async function run(n, s) {
 function openLesson() { $('home').hidden = true; $('lesson').hidden = false; window.scrollTo(0, 0); holdScreen(); }
 function closeLesson() {
   click = null; busy = false;
-  if (synth) synth.cancel(); if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
+  hush(); if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
   if (wake) { wake.release().catch(() => {}); wake = null; }
   $('lesson').hidden = true; $('home').hidden = false;
-  sel = null; render(); if (GH) pushSync();
+  sel = null; note = null; render(); if (GH) pushSync();
 }
 async function results(n, score, passed, missed) {
   card({ kick: `${score} out of ${QUIZ}`, sub: passed ? 'You passed the week.' : 'Do this week once more.', tip: passed ? (missed.length ? 'These ones still need work:' : 'Not one wrong.') : `You need ${PASS}. Repeating a week is normal, that's the point of going slowly.` });
@@ -543,7 +572,7 @@ function saveRecap(text) {
       else if (!ST['p:' + r.w]) [1, 2].forEach(x => put(`s:${r.w}-${x}`, 0));
     }
   }
-  put(k, []); LS(KEY + '-last', text.trim()); sel = null; draft = null;
+  put(k, []); LS(KEY + '-last', text.trim()); sel = null; draft = null; backOpen = false;
   return null;
 }
 
@@ -560,7 +589,8 @@ async function flash(c, again) {
   const kick = again ? 'One more go' : '';
   if (c.g) {
     card({ kick: 'Sign this, and say the Dutch out loud', big: c.g[0], sub: c.g[1], tip: `Say: ${c.g[2]}` });
-    $('opts').innerHTML = `<a class="btn" target="_blank" rel="noopener" href="${signUrl(c.g[3])}">Watch the sign</a>`;
+    buttons(['flip', 'Show me the sign'], []); await waitAct();
+    $('opts').innerHTML = `<video class="mini" src="${signSrc(c.g[0])}" autoplay loop muted playsinline></video>`;
     buttons(['yes', 'Got it'], [['no', 'Not yet']]);
     const a = await waitAct(); if (a === 'no') put('g:' + c.g[0], 0);
     return true;
@@ -596,11 +626,17 @@ const TABS = ['today', 'words', 'signs', 'settings'];
 function tab(t, keep) {
   TABS.forEach(x => { $('p-' + x).hidden = x !== t; const b = document.querySelector(`[data-tab="${x}"]`); if (x === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (!keep) window.scrollTo(0, 0);
-  if (t === 'today') centre();
+  if (t === 'today') centre(); if (t === 'words') toChip('chips');
+  const f = $('film'); if (t === 'signs') { const p = f.play(); if (p) p.catch(() => {}); } else f.pause();
 }
 const centre = () => requestAnimationFrame(() => { $('houses').scrollLeft = Math.max(0, (current() - 1) * 52 - $('houses').clientWidth / 2 + 46); });
-const row = it => `<div class="ph"><button class="say" data-say="${ITEMS.indexOf(it)}" aria-label="Hear ${esc(it.nl)}">${EAR}</button><span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small><small class="pr">${esc(it.say)}</small></span><button class="star" data-star="${ITEMS.indexOf(it)}" aria-pressed="${isHard(it)}">${isHard(it) ? 'Got it now' : 'Mark difficult'}</button></div>`;
-const signRow = g => `<div class="ph"><span><b lang="nl">${esc(g[0])}</b><small>${esc(g[1])}</small><small class="pr">${esc(g[2])}</small></span><a class="btn" target="_blank" rel="noopener" href="${signUrl(g[3])}" aria-label="Watch the sign for ${esc(g[0])}">Watch</a><label class="tick"><input type="checkbox" data-sign="${esc(g[0])}" ${get('g:' + g[0]) ? 'checked' : ''}>Know it</label></div>`;
+const STAR = '<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/></svg>';
+const row = it => `<div class="ph"><button class="say" data-say="${ITEMS.indexOf(it)}" aria-label="Hear ${esc(it.nl)}, ${esc(it.en)}">${EAR}<span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small><small class="pr">${esc(it.say)}</small></span></button><button class="star" data-star="${ITEMS.indexOf(it)}" aria-pressed="${isHard(it)}" aria-label="${isHard(it) ? 'Take off' : 'Add to'} difficult words: ${esc(it.nl)}">${STAR}</button></div>`;
+const slug = t => t.replace(/ /g, '-'), signSrc = t => 'signs/' + slug(t) + '.mp4';
+const chip = (attr, text, on, extra) => `<button class="chip ${extra || ''}" ${attr} aria-pressed="${!!on}">${esc(text)}</button>`;
+let wordView = null, signSet = null, signAt = 0, backOpen = false, note = null;
+// A lesson is "out" once its prompt has been copied and no recap has come back
+const lessonOut = () => { const { w, s } = chosen(), st = ST[`q:${w}-${s}`]; return backOpen || !!(st && Array.isArray(st.v) && st.v.length && Date.now() - st.t < DAY); };
 function render() {
   const cur = current(), { w: n, s } = chosen(), w = week(n), done = WEEKS.filter(x => ST['p:' + x.n]).length;
   $('count').textContent = `${done} of 24 weeks`;
@@ -609,35 +645,57 @@ function render() {
     return `<button class="house ${x.n === cur ? 'now' : ''}" data-week="${x.n}" aria-label="Week ${x.n}, ${esc(x.topic)}${ST['p:' + x.n] ? ', passed' : ''}">${svg}<div class="refl">${svg}</div><span class="lab">${x.n}</span></button>`;
   }).join('');
   centre();
-  const names = ['Learn', 'Learn and use', 'Review'], L = lessonFor(n, s), uniq = [...new Set(L.map(q => q.id))].map(byId), last = get('sc:' + n);
-  $('next').innerHTML = `<p>Week ${n}, session ${s}</p><h1>${esc(w.topic)}</h1><p>${s === 3 ? `A short role play, then 10 questions. Get ${PASS} and you move on.` : esc(w.note)}</p>${last !== undefined && !ST['p:' + n] ? `<p>Last score: ${last} out of 10.</p>` : ''}
+  const uniq = [...new Set(lessonFor(n, s).map(q => q.id))].map(byId), last = get('sc:' + n), out = lessonOut();
+  const kind = s === 3 ? 'Role play and 10 questions' : w.review ? 'Going back over things' : `${itemsOf(n).filter(i => i.ses === s).length} new phrases`;
+  $('next').innerHTML = `${note ? `<div class="fb ${note.bad ? 'no' : 'ok'}" role="status">${note.html}</div>` : ''}<p>Week ${n}, session ${s} of 3</p>` + (out ? `<h1>How did it go?</h1>
+    <p>In ChatGPT, end voice and type "recap". Copy what it sends back, then tap this.</p>
+    <button class="go" id="recapPaste">Paste my recap</button>
+    <div id="byHand" hidden><textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="Hold here and tap Paste"></textarea><div class="fb" id="recapOut" role="status"></div><button class="go" id="recapSave" hidden>Save it</button></div>
+    ${s < 3 ? '<button class="btn wide" data-tick="1">I finished, but I have no recap</button>' : `<p class="lead">No recap? Tap your score out of 10.</p><div class="chips">${['Under 8', '8', '9', '10'].map(x => chip(`data-tick="${x}"`, x)).join('')}</div>`}
+    <a class="btn wide" id="go" href="https://chatgpt.com/" target="_blank" rel="noopener">Copy the lesson again</a>
+    <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${esc(w.topic)}</h1>
+    <p>${kind}.${last !== undefined && !ST['p:' + n] ? ` Last score ${last} out of 10.` : ''}</p>
     <a class="go" id="go" href="https://chatgpt.com/" target="_blank" rel="noopener">Start today's lesson</a>
-    <p class="hint" id="goMsg" role="status">Copies the lesson and opens ChatGPT. Paste it, send it, then tap the voice button.</p>
-    <div class="dots">${names.map((t, i) => `<button data-pick="${n}-${i + 1}" class="${sesDone(n, i + 1) ? 'done' : ''}" aria-pressed="${i + 1 === s}">${i + 1}. ${t}</button>`).join('')}</div>
-    ${sel ? '<button class="btn" data-pick="0" style="margin-top:12px">Back to my next session</button>' : ''}`;
+    <ol class="how"><li>Tap that. It copies your lesson and opens ChatGPT.</li><li>Paste it, send it, then tap ChatGPT's voice button. ChatGPT teaches you out loud.</li><li>Come back here when you're done.</li></ol>
+    <button class="link" id="didIt">I've already done this one</button>`)
+    + (sel ? '<button class="link" data-pick="0">Back to my next session</button>' : '');
   $('todayList').innerHTML = uniq.map(row).join('');
   $('promptText').value = buildPrompt(n, s);
-  const f = get('f:day') === today();
-  $('cardMsg').textContent = f ? 'Done today. You can do another round if you like.' : 'About two minutes, difficult words first.';
-  const hard = hardOnes();
-  $('hard').innerHTML = hard.length ? hard.map(row).join('') : '<p class="mute">None yet. Anything you get wrong lands here until you get it right twice in a row. You can add your own from the list below.</p>';
-  const open = new Set([...document.querySelectorAll('#stages details[open]')].map(d => d.id));
-  $('stages').innerHTML = STAGES.map(g => `<details id="g${g.n}"><summary>${g.name} (weeks ${g.from} to ${g.to})</summary>${WEEKS.slice(g.from - 1, g.to).map(x => `<details id="wk${x.n}"><summary>${x.n}. ${esc(x.topic)}${ST['p:' + x.n] ? ` (passed, ${get('p:' + x.n)}/10)` : ''}</summary><div class="in"><p class="mute">${esc(x.note)}</p>
-    ${itemsOf(x.n).map(row).join('')}
-    <div class="dots">${[1, 2, 3].map(i => `<button data-pick="${x.n}-${i}" class="${sesDone(x.n, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>
-    ${x.n !== cur ? `<p style="margin:14px 0 0"><button class="btn" data-start="${x.n}">Make this my current week</button></p>` : ''}</div></details>`).join('')}</details>`).join('');
-  open.forEach(id => { if ($(id)) $(id).open = true; });
-  const k = (cur - 1) % 4;
-  $('signsNow').innerHTML = `<h1>${cur <= 4 ? `Week ${cur}'s five signs` : 'Going back over set ' + (k + 1)}</h1><p class="mute">Watch the video, copy it, and say the Dutch word out loud while you sign. ${cur > 4 ? 'Your plan has four sets, so from week 5 they come round again.' : 'Go back over last week\'s five first.'} Skip them if it's a busy week.</p>${SIGNS[k].map(signRow).join('')}`;
-  $('signsAll').innerHTML = SIGNS.map((g, i) => (i === k ? '' : `<details><summary>Set ${i + 1}: ${g.map(x => x[0]).join(', ')}</summary><div class="in">${g.map(signRow).join('')}</div></details>`)).join('');
+  $('cardMsg').textContent = get('f:day') === today() ? 'Done today. You can do another round if you like.' : 'Ten quick ones, difficult words first.';
+  // Words: one flat list, one tap to change week
+  const hard = hardOnes(), v = wordView === null ? cur : wordView, x = v && week(v), k = v === 0 ? hard : pool(v);
+  $('chips').innerHTML = chip('data-words="0"', `Difficult (${hard.length})`, v === 0) + WEEKS.filter(y => !y.review).map(y => chip(`data-words="${y.n}"`, `${y.n}. ${y.topic}`, y.n === v, ST['p:' + y.n] ? 'done' : '')).join('');
+  $('list').innerHTML = (k.length ? k.map(row).join('') : '<p class="mute">Nothing here yet. Anything you get wrong lands here until you get it right twice in a row. Tap a star to add one yourself.</p>');
+  $('weekDo').innerHTML = x && v !== cur ? `<button class="btn wide" data-start="${v}">Make week ${v} my current week</button>` : '';
+  preload([...uniq, ...k].map(i => i.nl));
+  // Signs
+  const home = (cur - 1) % 4, set = signSet === null ? home : signSet, g = SIGNS[set][signAt], src = signSrc(g[0]);
+  $('sets').innerHTML = SIGNS.map((_, i) => chip(`data-set="${i}"`, i === home ? `Set ${i + 1}, this week` : `Set ${i + 1}`, i === set)).join('');
+  $('five').innerHTML = SIGNS[set].map((y, i) => chip(`data-at="${i}"`, y[0], i === signAt, get('g:' + y[0]) ? 'done' : '')).join('');
+  if ($('film').getAttribute('data-src') !== src) { $('film').setAttribute('data-src', src); $('film').src = src; }
+  $('signWord').innerHTML = `<h1 lang="nl">${esc(g[0])}</h1><p>${esc(g[1])}</p><p class="mute">Say: ${esc(g[2])}</p>`;
+  $('know').textContent = get('g:' + g[0]) ? 'Known. Tap to undo' : 'I know this one';
   $('hands').checked = get('set:hands', false);
-  $('backup').innerHTML = `<p>Week ${cur}, ${esc(week(cur).topic)}. These use your phone's own voice and count the same as a ChatGPT lesson.</p><div class="dots">${[1, 2, 3].map(i => `<button data-run="${cur}-${i}" class="${sesDone(cur, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>`;
+  $('backup').innerHTML = `<p>Week ${cur}, ${esc(week(cur).topic)}. These count the same as a ChatGPT lesson.</p><div class="dots">${[1, 2, 3].map(i => `<button data-run="${cur}-${i}" class="${sesDone(cur, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>`;
   search();
+}
+const toChip = id => requestAnimationFrame(() => { const c = $(id).querySelector('[aria-pressed=true]'); if (c) $(id).scrollLeft = c.offsetLeft - 60; });
+// Play a whole list in one go
+let run1 = 0;
+async function playAll(list, btn) {
+  if (btn.dataset.on) { run1++; hush(); return; }
+  const me = ++run1, was = btn.textContent; btn.dataset.on = 1; btn.textContent = 'Stop';
+  for (const it of list) for (const slow of [true, false]) {
+    if (me !== run1) break;
+    document.querySelectorAll('.ph').forEach(r => r.classList.toggle('on', r.querySelector('.say').dataset.say === String(ITEMS.indexOf(it))));
+    await speak(it.nl, 'nl', slow); if (me === run1) await sleep(slow ? 500 : 1100);
+  }
+  document.querySelectorAll('.ph.on').forEach(r => r.classList.remove('on')); delete btn.dataset.on; btn.textContent = was;
 }
 function search() {
   const q = flat(norm($('find').value)), e = $('find').value.trim().toLowerCase(), hit = e ? ITEMS.filter(i => (q && flat(norm(i.nl)).includes(q)) || i.en.toLowerCase().includes(e)) : [];
   $('found').innerHTML = e ? (hit.map(row).join('') || '<p class="mute">Nothing matches.</p>') : '';
-  $('stages').hidden = !!e;
+  $('browse').hidden = !!e;
 }
 function checkRecap() {
   const t = $('recap').value.trim(), r = t ? readRecap(t) : null;
@@ -645,17 +703,17 @@ function checkRecap() {
   $('recapOut').className = 'fb ' + (!r ? '' : r.error ? 'no' : 'ok'); $('recapSave').hidden = !r || !!r.error;
 }
 function renderSettings() {
-  $('mic').innerHTML = `<p>Do this before your first lesson. Play the voice, then tap the mic and say "goedemorgen".</p><div class="dots"><button id="voiceGo">1. Play the voice</button><button id="micGo">2. Test the mic</button></div><p id="micOut" role="status" style="margin-top:12px"></p>`;
+  if (fromHome) { $('micBox').hidden = true; $('hands').closest('label').hidden = true; } // no mic there, so nothing to test
+  $('mic').innerHTML = `<p>Only needed for backup lessons. Play the voice, then tap the mic and say "goedemorgen".</p><div class="dots"><button id="voiceGo">1. Play the voice</button><button id="micGo">2. Test the mic</button></div><p id="micOut" role="status" style="margin-top:12px"></p>`;
   const out = t => { $('micOut').textContent = t; };
-  $('voiceGo').onclick = () => { const v = voiceFor('nl'); out(v ? `Voice: ${v.name} (${v.lang}).` : 'No Dutch voice found on this device, so it may sound wrong.'); speak('Goedemorgen', 'nl'); };
+  $('voiceGo').onclick = () => { out('Playing.'); speak('Goedemorgen', 'nl'); };
   $('micGo').onclick = async () => { // Safari only opens the mic straight from a tap, so nothing waits before listen()
     if (!Rec) return out(micOff);
     if (busy) return; busy = true;
     out('Listening. Say goedemorgen.');
-    const r = await listen('nl', t => out('Hearing: ' + t));
+    const r = await listen('nl', t => out('Hearing: ' + t)); busy = false;
     if (r.alts.length) { micOff = ''; out(`I heard "${r.alts[0]}". ${judge(r.alts, ['goedemorgen']).ok ? 'All working.' : 'The mic works, it just heard something else.'}`); }
     else out(micError(r.err) || `I didn't hear anything${r.err ? ' (' + r.err + ')' : ''}. Try once more.`);
-    busy = false;
   };
   $('about').innerHTML = `<p class="mute">Used in phrases like "ik heet ..." so you practise your own answers.</p><label class="field">Name<input id="fName" maxlength="30" autocomplete="off" value="${esc(myName())}"></label><label class="field">Age<input id="fAge" type="number" inputmode="numeric" min="1" max="99" value="${ST['set:age'] ? myAge() : ''}"></label>`;
   $('fName').onchange = e => { const v = e.target.value.trim(); if (v) { put('set:name', v); render(); } };
@@ -664,41 +722,62 @@ function renderSettings() {
   $('fRate').onchange = e => put('set:rate', +e.target.value);
   $('tryRate').onclick = () => speak('Ik spreek een beetje Nederlands', 'nl');
 }
+const finish = err => { note = err ? { bad: 1, html: `<p>${esc(err)}</p>` } : note; render(); window.scrollTo(0, 0); if (GH) pushSync(); };
+function takeRecap(t) { // straight from the clipboard. Saves itself unless something looks off
+  const r = readRecap(t);
+  if (r.error || r.lost.length || (r.score !== null && r.score + r.wrong.length > 10)) { $('byHand').hidden = false; $('recap').value = t.length < 3000 ? t : ''; checkRecap(); if (!$('recap').value) $('recap').focus(); return; }
+  const html = describe(r), err = saveRecap(t); note = { html }; finish(err);
+}
 document.addEventListener('click', e => {
   const go = e.target.closest('#go');
   if (go) {
     const { w, s } = chosen(), L = lessonFor(w, s), t = buildPrompt(w, s);
-    if (copyText(t)) { put(`q:${w}-${s}`, L); if (GH) pushSync(); $('goMsg').textContent = 'Copied. Paste it into ChatGPT, send it, then tap the voice button. Afterwards, type "recap" and paste the reply in the box below.'; }
-    else { e.preventDefault(); $('promptBox').open = true; $('promptText').focus(); $('promptText').select(); $('goMsg').textContent = 'Your browser blocked the copy. Copy the text below by hand, then open ChatGPT.'; }
+    if (copyText(t)) { put(`q:${w}-${s}`, L); note = { html: '<p>Lesson copied. Paste it into ChatGPT, send it, then tap the voice button.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
+    else { e.preventDefault(); tab('settings'); $('promptBox').open = true; $('promptText').select(); $('promptBox').scrollIntoView(); }
     return;
   }
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, set = signSet === null ? (current() - 1) % 4 : signSet;
   if (d.a) press(d.a);
   else if (b.id === 'quit') press('quit');
-  else if (d.tab) tab(d.tab);
-  else if (d.run) { speak(' ', 'en'); const [n, s] = d.run.split('-'); run(+n, +s); }
-  else if (b.id === 'cardGo') { speak(' ', 'nl'); cards(); }
-  else if (d.say) speak(ITEMS[+d.say].nl, 'nl');
+  else if (d.tab) { run1++; hush(); tab(d.tab); }
+  else if (d.run) { unlock(); const [n, s] = d.run.split('-'); run(+n, +s); }
+  else if (b.id === 'cardGo') { unlock(); cards(); }
+  else if (d.say) { run1++; speak(ITEMS[+d.say].nl, 'nl'); }
+  else if (b.id === 'allToday') playAll([...new Set(lessonFor(chosen().w, chosen().s).map(q => q.id))].map(byId), b);
+  else if (b.id === 'allWords') playAll(wordView === 0 ? hardOnes() : pool(wordView || current()), b);
   else if (d.star) {
     const it = ITEMS[+d.star], o = ST['i:' + it.id];
     if (isHard(it)) { put('h:' + it.id, 0); if (o) put('i:' + it.id, 1, { r: o.r || 0, w: o.w || 0, c: 2 }); } else put('h:' + it.id, 1);
     render();
   }
-  else if (d.pick) { sel = d.pick === '0' ? null : { w: +d.pick.split('-')[0], s: +d.pick.split('-')[1] }; render(); tab('today', !!b.closest('#next')); }
-  else if (d.start) { put('set:start', +d.start); const n = +d.start; if (ST['p:' + n]) { delete ST['p:' + n]; put('s:' + n + '-3', 0); } sel = null; render(); tab('today'); }
-  else if (d.week) { const n = +d.week, g = STAGES.find(x => n >= x.from && n <= x.to); $('find').value = ''; search(); tab('words'); $('g' + g.n).open = true; const x = $('wk' + n); x.open = true; x.scrollIntoView({ block: 'start' }); }
-  else if (b.id === 'recapPaste') navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText().then(t => { $('recap').value = t; checkRecap(); }).catch(() => $('recap').focus()) : $('recap').focus();
-  else if (b.id === 'recapSave') {
-    const err = saveRecap($('recap').value);
-    if (!err) { $('recap').value = ''; render(); if (GH) pushSync(); }
-    $('recapSave').hidden = true; $('recapOut').className = 'fb ' + (err ? 'no' : 'ok');
-    $('recapOut').innerHTML = `<p>${esc(err || `Saved. Next up: week ${current()}, session ${nextSes(current())}.`)}</p>`;
+  else if (d.words) { run1++; hush(); wordView = +d.words; const x = $('chips').scrollLeft; render(); $('chips').scrollLeft = x; }
+  else if (d.set) { signSet = +d.set; signAt = 0; render(); $('film').play().catch(() => {}); }
+  else if (d.at) { signAt = +d.at; render(); $('film').play().catch(() => {}); }
+  else if (b.id === 'signNext') { signAt = (signAt + 1) % 5; signSet = set; render(); $('film').play().catch(() => {}); }
+  else if (b.id === 'signSay') speak(SIGNS[set][signAt][0], 'nl');
+  else if (b.id === 'signSlow') { const f = $('film'), on = f.playbackRate === 1; f.defaultPlaybackRate = f.playbackRate = on ? .5 : 1; b.setAttribute('aria-pressed', on); }
+  else if (b.id === 'know') { const k = 'g:' + SIGNS[set][signAt][0]; put(k, get(k) ? 0 : 1); render(); }
+  else if (d.pick) { sel = d.pick === '0' ? null : { w: +d.pick.split('-')[0], s: +d.pick.split('-')[1] }; backOpen = false; note = null; render(); tab('today'); }
+  else if (d.start) { put('set:start', +d.start); const n = +d.start; if (ST['p:' + n]) { delete ST['p:' + n]; put('s:' + n + '-3', 0); } sel = null; note = null; render(); tab('today'); }
+  else if (d.week) { const n = +d.week; $('find').value = ''; wordView = n; render(); if (week(n).review) $('chips').scrollLeft = 0; tab('words'); }
+  else if (b.id === 'didIt') { backOpen = true; note = null; render(); }
+  else if (b.id === 'notYet') { const { w, s } = chosen(); backOpen = false; note = null; if (get(`q:${w}-${s}`)) put(`q:${w}-${s}`, []); render(); }
+  else if (b.id === 'recapPaste') {
+    const hand = () => { $('byHand').hidden = false; $('recap').focus(); };
+    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(takeRecap).catch(hand); else hand();
+  }
+  else if (b.id === 'recapSave') { const t = $('recap').value, r = readRecap(t), html = r.error ? '' : describe(r), err = saveRecap(t); note = { html }; finish(err); }
+  else if (d.tick) { // no recap: just move on
+    const { w, s } = chosen(), sc = d.tick === 'Under 8' ? 7 : +d.tick;
+    if (s < 3) { put(`s:${w}-${s}`, 1); note = { html: `<p>Session ${s} ticked off.</p>` }; }
+    else if (sc >= PASS) { put('sc:' + w, sc); put(`s:${w}-3`, 1); put('p:' + w, sc); note = { html: `<p>Week ${w} passed with ${sc} out of 10.</p>` }; }
+    else { if (!ST['p:' + w]) [1, 2].forEach(x => put(`s:${w}-${x}`, 0)); note = { html: `<p>No bother. Week ${w} again.</p>` }; }
+    put(`q:${w}-${s}`, []); sel = null; draft = null; backOpen = false; finish();
   }
 });
-$('recap').addEventListener('input', checkRecap);
+document.addEventListener('input', e => { if (e.target.id === 'recap') checkRecap(); });
 $('find').addEventListener('input', search);
 $('hands').onchange = e => put('set:hands', e.target.checked);
-document.addEventListener('change', e => { if (e.target.dataset.sign) { put('g:' + e.target.dataset.sign, e.target.checked ? 1 : 0); document.querySelectorAll(`[data-sign="${e.target.dataset.sign}"]`).forEach(x => { x.checked = e.target.checked; }); } });
 
 /* ---------- GitHub: dutch-lessons.json in the private life-hub-data repo, same access key as the Life hub ---------- */
 const FILE = 'dutch-lessons.json';
@@ -757,5 +836,6 @@ function renderGH() {
   };
 }
 window.addEventListener('online', () => { if (LG(KEY + '-dirty')) pushSync(); });
+$('signSay').innerHTML = EAR;
 render(); renderSettings(); renderGH(); pullSync();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

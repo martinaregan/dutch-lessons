@@ -22,11 +22,10 @@ const SAY = {
   'Het regent': 'uht RAY-khuhnt', 'Het is koud': 'uht iss KOWT', 'Het is warm': 'uht iss VAHR-uhm', 'Het waait': 'uht VAAYT', 'Mooi weer vandaag': 'MOHY vayr fahn-DAAKH', 'Wat een weer!': 'vaht uhn VAYR',
   'Ik werk': 'ik VEHR-uhk', 'Ik werk van negen tot zes': 'ik vehrk fahn NAY-khuh tot ZEHSS', 'Ik ga naar mijn werk': 'ik khaa naar meyn VEHRK', 'Ik ga naar huis': 'ik khaa naar HUYSS', 'Ik kook': 'ik KOHK', 'Ik slaap': 'ik SLAAP'
 };
-/* Five NGT signs a week, from the Dutch Learning Plan: [dutch, english, how to say it, page number in the Gebarencentrum dictionary] */
+/* Five NGT signs a week, from the Dutch Learning Plan: [dutch, english, how to say it]. The films are in signs/, see CREDITS.md */
 const SIGNS = [
-  [['eten', 'eat', 'AY-tuh', 1695], ['drinken', 'drink', 'DRINK-uh', 1705], ['slapen', 'sleep', 'SLAA-puh', 2079], ['kat', 'cat', 'kaht', 2144992526], ['huis', 'house', 'huyss', 1596]],
-  [['hallo', 'hello', 'HAH-loh', 2144993371], ['dank je wel', 'thank you', 'DAHNK yuh vehl', 1640], ['ja', 'yes', 'yaa', 2189], ['nee', 'no', 'nay', 2223], ['sorry', 'sorry', 'SOR-ree', -1199906307]],
-  [['moeder', 'mother', 'MOO-duhr', 1420], ['vader', 'father', 'FAA-duhr', 1419], ['zus', 'sister', 'zuhss', 1427], ['broer', 'brother', 'broor', 1426], ['vriend', 'friend', 'freent', -1907275383]],
-  [['koffie', 'coffee', 'KOF-fee', 1708], ['thee', 'tea', 'tay', 1709], ['water', 'water', 'VAA-tuhr', 1706], ['brood', 'bread', 'broht', 661], ['melk', 'milk', 'mehlk', 1707]]
+  [['eten', 'eat', 'AY-tuh'], ['drinken', 'drink', 'DRINK-uh'], ['slapen', 'sleep', 'SLAA-puh'], ['kat', 'cat', 'kaht'], ['huis', 'house', 'huyss']],
+  [['hallo', 'hello', 'HAH-loh'], ['dank je wel', 'thank you', 'DAHNK yuh vehl'], ['ja', 'yes', 'yaa'], ['nee', 'no', 'nay'], ['sorry', 'sorry', 'SOR-ree']],
+  [['moeder', 'mother', 'MOO-duhr'], ['vader', 'father', 'FAA-duhr'], ['zus', 'sister', 'zuhss'], ['broer', 'brother', 'broor'], ['vriend', 'friend', 'freent']],
+  [['koffie', 'coffee', 'KOF-fee'], ['thee', 'tea', 'tay'], ['water', 'water', 'VAA-tuhr'], ['brood', 'bread', 'broht'], ['melk', 'milk', 'mehlk']]
 ];
-const signUrl = id => 'https://ow.gebarencentrum.nl/gloss/' + id;

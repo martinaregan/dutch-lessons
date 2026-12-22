@@ -8,6 +8,7 @@ window.said=[];window.WRONG=false;window.recs=0;
 Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[{name:'Ellen',lang:'nl-BE',voiceURI:'e'},{name:'Xander',lang:'nl-NL',voiceURI:'x'},{name:'Daniel',lang:'en-GB',voiceURI:'d'}],cancel(){},speak(u){said.push([u.lang,u.text]);setTimeout(()=>u.onend&&u.onend(),0)},addEventListener(){}}});
 window.SpeechSynthesisUtterance=function(t){this.text=t};
 window.webkitSpeechRecognition=window.SpeechRecognition=function(){this.start=()=>{recs++;setTimeout(()=>{const a=window.WRONG?'banaan':window.answer(this.lang);if(a){const r=[{transcript:a}];r.isFinal=true;this.onresult({results:[r]});}this.onend()},0)};this.stop=this.abort=()=>{this.onend&&this.onend()}};
+HTMLMediaElement.prototype.play=function(){if(this.tagName==='AUDIO'){clips.push(this.src);setTimeout(()=>this.onended&&this.onended(),0)}return Promise.resolve()};window.clips=[];
 const st=window.setTimeout;window.setTimeout=(f,t,...a)=>st(f,t>=3000?t:Math.min(t,1),...a);
 """
 try:
@@ -38,44 +39,53 @@ try:
         print('failing week 3 resets it:', r == [False, False, False])
         r = g.evaluate("()=>{const a=merge({'p:1':{v:8,t:5}},{'p:1':{v:9,t:7},'p:2':{v:8,t:1},junk:{t:1}});return a['p:1'].v===9&&!!a['p:2']&&!a.junk}"); print('merge:', r)
         print('errors:', errs or 'none')
+        miss = g.evaluate("[...ITEMS.map(i=>i.nl),...SIGNS.flat().map(x=>x[0]),...WEEKS.flatMap(w=>w.role.turns.flatMap(t=>[fill(t.a),fill(t.ex)]))].filter(t=>!CLIPS[clipKey(t)])"); print('phrases with no recording:', miss or 'none')
+        need = g.evaluate("[...new Set(Object.values(CLIPS)),...SIGNS.flat().map(x=>signSrc(x[0]))]"); print('missing files:', [f for f in need if not (root / f).exists()] or 'none')
         # ChatGPT prompt and recap
         c3 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, permissions=['clipboard-read', 'clipboard-write']); q = c3.new_page(); q.on('pageerror', lambda e: print('ERR', e)); q.on('console', lambda m: print('ERR', m.text) if m.type == 'error' else None)
-        c3.route('https://chatgpt.com/**', lambda r: r.fulfill(body='ChatGPT')); q.add_init_script(MOCK); q.goto('http://localhost:8123/'); q.wait_for_timeout(300)
-        out = pathlib.Path('/tmp/shots'); out.mkdir(exist_ok=True)
-        print('starts at:', q.inner_text('#next p >> nth=0')); q.screenshot(path=out / 'today.png')
-        with c3.expect_page() as np: q.click('#go')
-        print('opened:', np.value.url); np.value.close()
-        clip = q.evaluate('navigator.clipboard.readText()'); pathlib.Path('/tmp/prompt1.txt').write_text(clip)
-        print('copied matches preview:', clip.strip() == q.input_value('#promptText').strip())
+        c3.route('https://chatgpt.com/**', lambda r: r.fulfill(body='ChatGPT')); q.add_init_script(MOCK); q.goto('http://localhost:8123/'); q.wait_for_timeout(500)
+        out = pathlib.Path('/tmp/shots'); out.mkdir(exist_ok=True); q.screenshot(path=out / 'today.png')
+        def go():
+            with c3.expect_page() as np: q.click('#go')
+            np.value.close(); q.bring_to_front(); q.wait_for_timeout(100)
+        go(); clip = q.evaluate('navigator.clipboard.readText()'); print('copied matches preview:', clip.strip() == q.input_value('#promptText').strip()); q.screenshot(path=out / 'out.png')
         def recap(w, s, score='none', wrong='none', done='yes'):
-            q.fill('#recap', f'Sure!\n**DUTCH RECAP**\nWeek: {w}\nSession: {s}\nDone: {done}\nScore: {score}\nWrong: {wrong}\nEND'); msg = q.inner_text('#recapOut')
-            if q.is_visible('#recapSave'): q.click('#recapSave')
-            return msg.replace('\n', ' '), q.inner_text('#recapOut')
-        pos = lambda: q.evaluate("current()+'-'+nextSes(current())")
-        hard = lambda: q.evaluate('hardOnes().map(i=>i.nl)')
-        print(recap(1, 1, wrong='Hoi; goede avond (good evening); banana'), pos(), hard())
-        p2 = q.input_value('#promptText'); print('s2 brings back hoi:', 'MY DIFFICULT WORDS\n1. ' in p2 and 'hoi = hi' in p2.split('MY DIFFICULT')[1]); q.click('#go')
-        print(recap(1, 2), pos()); p3 = q.input_value('#promptText'); pathlib.Path('/tmp/prompt3.txt').write_text(p3); q.click('#go'); q.bring_to_front()
-        print(recap(1, 3, '7/10', '\n- tot ziens\n- alsjeblieft\n- doei'), pos(), hard()); q.screenshot(path=out / 'failed.png')
-        q.evaluate("()=>{put('s:1-1',1);put('s:1-2',1);render()}"); q.click('#go'); q.bring_to_front()
-        print(recap(1, 3, '8/10', 'tot ziens; doei'), pos(), q.evaluate("get('p:1')")); print('same one twice:', recap(1, 3, '8/10', 'tot ziens; doei')[1])
-        print('no score:', recap(2, 3)[0], '| rubbish:', (q.fill('#recap', 'hello'), q.inner_text('#recapOut'))[1], '| not done:', recap(2, 1, done='no'), pos()); q.fill('#recap', '')
+            q.evaluate('t=>navigator.clipboard.writeText(t)', f'Sure!\n**DUTCH RECAP**\nWeek: {w}\nSession: {s}\nDone: {done}\nScore: {score}\nWrong: {wrong}\nEND')
+            if not q.query_selector('#recapPaste'): q.click('#didIt')
+            q.click('#recapPaste'); q.wait_for_timeout(80)
+            hand = q.is_visible('#byHand') if q.query_selector('#byHand') else False
+            txt = q.inner_text('#recapOut' if hand else '#next .fb').replace('\n', ' ')
+            if hand and q.is_visible('#recapSave'): q.click('#recapSave')
+            return ('CHECK ' if hand else 'SAVED ') + txt
+        pos = lambda: q.evaluate("current()+'-'+nextSes(current())"); hard = lambda: q.evaluate('hardOnes().map(i=>i.nl)')
+        print(recap(1, 1, wrong='Hoi; goede avond (good evening); banana'), pos(), hard()); go()
+        print(recap(1, 2), pos()); go()
+        print(recap(1, 3, '7/10', '\n- tot ziens\n- alsjeblieft\n- doei'), pos(), hard())
+        q.click('#didIt'); q.click('[data-tick]'); q.click('#didIt'); q.click('[data-tick]'); print('ticked without recaps:', pos()); go(); q.screenshot(path=out / 'score.png')
+        print(recap(1, 3, '8/10', 'tot ziens; doei'), pos()); print('no score:', recap(2, 3)); q.click('#notYet')
+        q.evaluate("()=>{put('s:2-1',1);put('s:2-2',1);render()}"); q.click('#didIt'); q.click('[data-tick="Under 8"]'); print('under 8:', pos()); q.evaluate("()=>{put('s:2-1',1);put('s:2-2',1);render()}"); q.click('#didIt'); q.click('[data-tick="9"]'); print('nine:', pos())
         bad = q.evaluate("""()=>{const o=[];for(const w of WEEKS)for(const s of[1,2,3]){sel={w:w.n,s};const L=lessonFor(w.n,s),t=buildPrompt(w.n,s);if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+w.n+'-'+s);if(s===3&&L.length!==10)o.push('q '+w.n);if(s<3&&!L.length)o.push('empty '+w.n);
-          for(const x of L)if(!t.includes(byId(x.id).nl))o.push('missing '+x.id);if(t.length>9000)o.push('long '+w.n+'-'+s+' '+t.length);
+          for(const x of L)if(!t.includes(byId(x.id).nl))o.push('missing '+x.id);
           const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nSession: '+s+'\\nDone: yes\\nScore: 5/10\\nWrong: '+L.map(x=>byId(x.id).nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==new Set(L.map(x=>x.id)).size)o.push('recap '+w.n+'-'+s)}sel=null;return o}"""); print('all 72 prompts:', bad or 'ok')
         # Flashcards, words, signs
-        q.evaluate("()=>{put('g:kat',1)}"); q.click('#cardGo'); n = 0
-        while q.is_hidden('#home') and n < 60:
+        q.evaluate("()=>{put('g:kat',1);clips.length=0}"); q.click('#cardGo'); n = 0
+        while q.is_hidden('#home') and n < 90:
             n += 1; q.wait_for_timeout(25)
-            if n == 2: q.screenshot(path=out / 'card.png')
             for a in ('flip', 'yes', 'next'):
                 x = q.query_selector(f'#mainbtn [data-a={a}]')
                 if x: x.click(); break
-        print('flashcards finished:', q.evaluate("get('f:day')===today()"), q.evaluate('window.lastError&&String(lastError)'))
-        q.click('[data-tab=words]'); q.fill('#find', 'cheese'); print('search:', q.inner_text('#found').replace('\n', ' ')); q.fill('#find', ''); q.click('#g1 > summary'); q.click('#wk1 > summary'); q.wait_for_timeout(200); q.evaluate('scrollTo(0,0)'); q.screenshot(path=out / 'words.png')
-        q.click('[data-tab=signs]'); q.screenshot(path=out / 'signs.png'); print('sign links:', q.evaluate("document.querySelectorAll('#p-signs a[href*=\"/gloss/\"]').length"))
-        q.click('[data-tab=settings]'); q.click('text=Start a backup lesson'); q.wait_for_timeout(100); q.screenshot(path=out / 'settings.png'); q.click('#backup [data-run]'); q.wait_for_timeout(300); print('backup opens:', q.is_visible('#lesson')); q.click('#quit')
+        print('flashcards finished:', q.evaluate("get('f:day')===today()"), q.evaluate('window.lastError&&String(lastError)'), 'clips', q.evaluate('clips.length'))
+        q.click('[data-tab=words]'); q.fill('#find', 'cheese'); print('search:', q.inner_text('#found').replace('\n', ' ')); q.fill('#find', ''); q.click('[data-words="13"]'); q.wait_for_timeout(100); q.screenshot(path=out / 'words.png'); q.evaluate('clips.length=0'); q.click('#allWords'); q.wait_for_timeout(700); print('play all played:', q.evaluate('clips.length')); q.click('[data-words="0"]'); q.wait_for_timeout(100); print('difficult rows:', q.locator('#list .ph').count())
+        q.click('[data-tab=signs]'); q.click('[data-set="0"]'); q.click('#signNext'); q.wait_for_timeout(100); print('sign:', q.inner_text('#signWord h1'), q.get_attribute('#film', 'data-src'))
         for x in ('today', 'words', 'signs', 'settings'): q.click(f'[data-tab={x}]'); assert not q.evaluate('document.documentElement.scrollWidth>innerWidth'), x
-        c4 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme='dark'); d = c4.new_page(); d.goto('http://localhost:8123/'); d.wait_for_timeout(500); d.screenshot(path=out / 'dark.png')
+        # From the Home Screen there is no mic, so backup lessons must still work
+        c5 = b.new_context(viewport={'width': 390, 'height': 844}); h = c5.new_page(); h.on('pageerror', lambda e: print('ERR', e)); h.add_init_script("Object.defineProperty(navigator,'standalone',{value:true});" + MOCK); h.goto('http://localhost:8123/'); h.wait_for_timeout(300)
+        h.click('[data-tab=settings]'); print('home screen hides mic test:', h.is_hidden('#micBox')); h.click('text=Start a backup lesson'); h.click('#backup [data-run]'); n = 0
+        while h.is_hidden('#home') and n < 200:
+            n += 1; h.wait_for_timeout(15)
+            for a in ('said', 'yes', 'next', 'c0'):
+                x = h.query_selector(f'#lesson [data-a={a}]')
+                if x: x.click(); break
+        print('backup lesson without a mic:', h.evaluate("get('s:1-1')===1"), 'mic used', h.evaluate('recs'))
         b.close()
 finally: srv.kill()

@@ -20,42 +20,46 @@
     </header>
     <div class="page">
       <section class="next" id="next"></section>
-      <details><summary>What's in this session</summary><div class="in" id="todayList"></div></details>
-      <details id="promptBox"><summary>See the prompt</summary><div class="in"><textarea id="promptText" readonly rows="12" aria-label="The prompt for ChatGPT"></textarea></div></details>
-      <h2>After the lesson</h2>
-      <p class="mute">End voice, type "recap" in ChatGPT, then copy its reply and paste it here.</p>
-      <textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="DUTCH RECAP"></textarea>
-      <button class="btn" id="recapPaste">Paste</button>
-      <div class="fb" id="recapOut" role="status"></div>
-      <button class="go" id="recapSave" hidden>Save it</button>
+      <h2>Today's phrases</h2>
+      <p class="mute">Tap one to hear it. Star the hard ones.</p>
+      <div id="todayList"></div>
+      <button class="btn wide" id="allToday">Play them all</button>
       <h2>Daily flashcards</h2>
       <p class="mute" id="cardMsg"></p>
       <button class="btn wide" id="cardGo">Start flashcards</button>
     </div>
   </div>
   <div id="p-words" class="page" hidden>
-    <h1>Difficult words</h1>
-    <div id="hard"></div>
-    <h2>Word list</h2>
-    <details><summary>How to read the pronunciation</summary><div class="in"><p>kh is the ch in loch.</p><p>ey is between "may" and "my" (mijn, klein).</p><p>uy is "ow" with your lips pushed forward (huis).</p><p>eu is "ay" with rounded lips (leuk).</p><p>ew is "ee" with rounded lips (nu).</p><p>aa is a long "ah". Capitals are the stressed part.</p></div></details>
-    <label class="field" style="margin-top:14px">Search in Dutch or English<input id="find" type="search" autocomplete="off"></label>
+    <h1>Words</h1>
+    <input id="find" type="search" autocomplete="off" placeholder="Search Dutch or English" aria-label="Search Dutch or English">
     <div id="found"></div>
-    <div id="stages"></div>
+    <div id="browse">
+      <div class="chips scroll" id="chips"></div>
+      <div id="list"></div>
+      <button class="btn wide" id="allWords">Play them all</button>
+      <div id="weekDo"></div>
+      <details style="margin-top:20px"><summary>How to read the pronunciation</summary><div class="in"><p>kh is the ch in loch.</p><p>ey is between "may" and "my" (mijn, klein).</p><p>uy is "ow" with your lips pushed forward (huis).</p><p>eu is "ay" with rounded lips (leuk).</p><p>ew is "ee" with rounded lips (nu).</p><p>aa is a long "ah". Capitals are the stressed part.</p></div></details>
+    </div>
   </div>
   <div id="p-signs" class="page" hidden>
-    <div id="signsNow"></div>
-    <h2>The other sets</h2>
-    <div id="signsAll"></div>
-    <p class="mute" style="margin-top:20px">Signs are from Nederlandse Gebarentaal (NGT). The videos are in the Nederlands Gebarencentrum's free dictionary.</p>
+    <div class="chips scroll" id="sets"></div>
+    <video id="film" muted loop playsinline autoplay preload="auto" aria-label="The sign"></video>
+    <div class="signbar"><div id="signWord"></div><button class="say round" id="signSay" aria-label="Hear the word"></button></div>
+    <div class="dots"><button id="signSlow" aria-pressed="false">Slow</button><button id="know"></button></div>
+    <button class="go" id="signNext">Next sign</button>
+    <div class="chips" id="five"></div>
+    <p class="mute" style="margin-top:20px">Copy the sign and say the Dutch word out loud. Skip these on a busy week.</p>
+    <p class="mute small">Nederlandse Gebarentaal (NGT). Films from <a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">Global Signbank</a>, Radboud University and University of Amsterdam, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, cropped.</p>
   </div>
   <div id="p-settings" class="page" hidden>
     <h1>Settings</h1>
     <details><summary>About me</summary><div class="in" id="about"></div></details>
     <details id="saveBox"><summary>Saving to GitHub</summary><div class="in"><div id="gh"></div><p id="syncMsg" role="status"></p></div></details>
+    <details id="promptBox"><summary>See the ChatGPT prompt</summary><div class="in"><textarea id="promptText" readonly rows="12" aria-label="The prompt for ChatGPT"></textarea></div></details>
     <h2>Backup voice lessons</h2>
-    <p class="mute">For when ChatGPT isn't working. The app does the talking and listening itself.</p>
+    <p class="mute">For when ChatGPT isn't working. The app does the talking itself.</p>
     <details><summary>Start a backup lesson</summary><div class="in" id="backup"></div></details>
-    <details><summary>Check my mic and voice</summary><div class="in" id="mic"></div></details>
+    <details id="micBox"><summary>Check my mic</summary><div class="in" id="mic"></div></details>
     <details><summary>Speaking speed</summary><div class="in" id="speed"></div></details>
     <label class="switch"><input type="checkbox" id="hands"><span class="track"></span><span><b>Hands-free</b><small>It listens and moves on by itself. Keep the screen on.</small></span></label>
   </div>
@@ -80,6 +84,7 @@
 </main>
 <script src="lessons.js"></script>
 <script src="words.js"></script>
+<script src="audio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
