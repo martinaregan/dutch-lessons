@@ -593,7 +593,7 @@ async function flash(c, again) {
   if (c.g) {
     card({ kick: 'Sign this, and say the Dutch out loud', big: c.g[0], sub: c.g[1], tip: `Say: ${c.g[2]}` });
     buttons(['flip', 'Show me the sign'], []); await waitAct();
-    $('opts').innerHTML = `<video class="mini" src="${signSrc(c.g[0])}" autoplay loop muted playsinline></video>`;
+    $('opts').innerHTML = `<video class="mini${duo(c.g[0]) ? ' duo' : ''}" src="${signSrc(c.g[0])}" autoplay loop muted playsinline></video>`;
     buttons(['yes', 'Got it'], [['no', 'Not yet']]);
     const a = await waitAct(); if (a === 'no') put('g:' + c.g[0], 0);
     return true;
@@ -636,6 +636,8 @@ const centre = () => requestAnimationFrame(() => { $('houses').scrollLeft = Math
 const STAR = '<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/></svg>';
 const row = it => `<div class="ph"><button class="say" data-say="${ITEMS.indexOf(it)}" aria-label="Hear ${esc(it.nl)}, ${esc(it.en)}">${EAR}<span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small><small class="pr">${esc(it.say)}</small></span></button><button class="star" data-star="${ITEMS.indexOf(it)}" aria-pressed="${isHard(it)}" aria-label="${isHard(it) ? 'Take off' : 'Add to'} difficult words: ${esc(it.nl)}">${STAR}</button></div>`;
 const slug = t => t.replace(/ /g, '-'), signSrc = t => 'signs/' + slug(t) + '.mp4';
+// Most films hold the front view on the left and the side view on the right. These only exist from the front
+const FRONT_ONLY = ['ja', 'nee', 'zus'], duo = t => !FRONT_ONLY.includes(t);
 const chip = (attr, text, on, extra) => `<button class="chip ${extra || ''}" ${attr} aria-pressed="${!!on}">${esc(text)}</button>`;
 let wordView = null, signSet = null, signAt = 0, backOpen = false, note = null;
 // A lesson is "out" once its prompt has been copied and no recap has come back
@@ -678,6 +680,8 @@ function render() {
   $('sets').innerHTML = SIGNS.map((_, i) => chip(`data-set="${i}"`, i === home ? `Set ${i + 1}, this week` : `Set ${i + 1}`, i === set)).join('');
   $('five').innerHTML = SIGNS[set].map((y, i) => chip(`data-at="${i}"`, y[0], i === signAt, get('g:' + y[0]) ? 'done' : '')).join('');
   if ($('film').getAttribute('data-src') !== src) { $('film').setAttribute('data-src', src); $('film').src = src; }
+  const view = duo(g[0]) ? get('set:view', 'both') : 'one';
+  $('filmBox').className = view; $('views').innerHTML = view === 'one' ? '<p class="mute">Front view only for this one.</p>' : ['both', 'front', 'side'].map(x => chip(`data-view="${x}"`, { both: 'Both', front: 'Front', side: 'Side' }[x], x === view)).join('');
   $('signWord').innerHTML = `<h1 lang="nl">${esc(g[0])}</h1><p>${esc(g[1])}</p><p class="mute">Say: ${esc(g[2])}</p>`;
   $('know').textContent = get('g:' + g[0]) ? 'Known. Tap to undo' : 'I know this one';
   $('hands').checked = get('set:hands', false);
@@ -756,6 +760,7 @@ document.addEventListener('click', e => {
     render();
   }
   else if (d.voice) { put('set:voice', d.voice); renderSettings(); speak('Goedemorgen', 'nl'); render(); }
+  else if (d.view) { put('set:view', d.view); render(); }
   else if (d.words) { run1++; hush(); wordView = +d.words; const x = $('chips').scrollLeft; render(); $('chips').scrollLeft = x; }
   else if (d.set) { signSet = +d.set; signAt = 0; render(); $('film').play().catch(() => {}); }
   else if (d.at) { signAt = +d.at; render(); $('film').play().catch(() => {}); }

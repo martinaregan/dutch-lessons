@@ -1,11 +1,11 @@
 # Credits
 
-Sign films (`signs/`): NGT dataset in Global Signbank, https://signbank.cls.ru.nl/datasets/NGT. (c) Radboud University and University of Amsterdam, 2025. Licensed CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Cropped, resized and re-encoded.
+Sign films (`signs/`), all except ja, nee and zus: NGT-LEX-SignBeach, University of Amsterdam (SignLab) and Prowise Learn, https://doi.org/10.21942/uva.c.8233876. Licensed CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/, so not for commercial use. Cameras M (front) and A (side) cropped, brightened, joined side by side and re-encoded. Signers: Eva, Manouk, Theo.
 
-- Release 1: Crasborn, O., Bank, R., Zwitserlood, I., van der Kooij, E., Ormel, E., Ros, J., Schüller, A., de Meijer, A., van Zuilen, M., Nauta, Y. E., van Winsum, F., & Vonk, M. (2020). NGT dataset in Global Signbank. Radboud University.
-- Release 2: Klomp, U., et al. (2025). NGT dataset in Global Signbank. University of Amsterdam.
+Ja, nee and zus: NGT dataset in Global Signbank (JA-A, NEE-D, ZUS), https://signbank.cls.ru.nl/datasets/NGT. (c) Radboud University and University of Amsterdam, 2025. Licensed CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Cropped and re-encoded.
 
-Glosses used: ETEN-A, DRINKEN-A, SLAPEN-A, POES-B, HUIS-B, HALLO-B, BEDANKEN-A, JA-A, NEE-D, SORRY-A, OUDER-B, VADER-A, ZUS, BRUS-A, VRIEND-A, KOFFIE-A, THEE, WATER-B, BROOD-A, MELK
+- Crasborn, O., et al. (2020). NGT dataset in Global Signbank [release 1]. Radboud University.
+- Klomp, U., et al. (2025). NGT dataset in Global Signbank [release 2]. University of Amsterdam.
 
 Dutch recordings (`audio/`): made with Piper and the nl_NL "pim" voice (CC0). `voice/` is the same recordings converted to a female voice with Praat.
 
