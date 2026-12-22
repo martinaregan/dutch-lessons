@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dutch lessons</title>
 <meta name="theme-color" content="#16324a">
-<meta name="description" content="Slow spoken Dutch lessons for a total beginner.">
+<meta name="description" content="Slow Dutch for a total beginner, taught out loud with ChatGPT.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -13,21 +13,53 @@
 </head>
 <body>
 <main id="home">
-  <header class="canal">
-    <p class="top"><b>Dutch lessons</b><span id="count"></span></p>
-    <div class="row" id="houses" tabindex="0" aria-label="Weeks 1 to 24"></div>
-  </header>
-  <div class="page">
-    <section class="next" id="next"></section>
-    <label class="switch"><input type="checkbox" id="hands"><span class="track"></span><span><b>Hands-free</b><small>It listens and moves on by itself. Keep the screen on.</small></span></label>
-    <h2>Your weeks</h2>
-    <div id="stages"></div>
-    <h2>Settings</h2>
-    <details><summary>Check my mic and voice</summary><div class="in" id="mic"></div></details>
-    <details><summary>About me</summary><div class="in" id="about"></div></details>
-    <details><summary>Speaking speed</summary><div class="in" id="speed"></div></details>
-    <details id="saveBox"><summary>Saving to GitHub</summary><div class="in"><div id="gh"></div><p id="syncMsg" role="status"></p></div></details>
+  <div id="p-today">
+    <header class="canal">
+      <p class="top"><b>Dutch lessons</b><span id="count"></span></p>
+      <div class="row" id="houses" tabindex="0" aria-label="Weeks 1 to 24"></div>
+    </header>
+    <div class="page">
+      <section class="next" id="next"></section>
+      <details><summary>What's in this session</summary><div class="in" id="todayList"></div></details>
+      <details id="promptBox"><summary>See the prompt</summary><div class="in"><textarea id="promptText" readonly rows="12" aria-label="The prompt for ChatGPT"></textarea></div></details>
+      <h2>After the lesson</h2>
+      <p class="mute">End voice, type "recap" in ChatGPT, then copy its reply and paste it here.</p>
+      <textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="DUTCH RECAP"></textarea>
+      <button class="btn" id="recapPaste">Paste</button>
+      <div class="fb" id="recapOut" role="status"></div>
+      <button class="go" id="recapSave" hidden>Save it</button>
+      <h2>Daily flashcards</h2>
+      <p class="mute" id="cardMsg"></p>
+      <button class="btn wide" id="cardGo">Start flashcards</button>
+    </div>
   </div>
+  <div id="p-words" class="page" hidden>
+    <h1>Difficult words</h1>
+    <div id="hard"></div>
+    <h2>Word list</h2>
+    <details><summary>How to read the pronunciation</summary><div class="in"><p>kh is the ch in loch.</p><p>ey is between "may" and "my" (mijn, klein).</p><p>uy is "ow" with your lips pushed forward (huis).</p><p>eu is "ay" with rounded lips (leuk).</p><p>ew is "ee" with rounded lips (nu).</p><p>aa is a long "ah". Capitals are the stressed part.</p></div></details>
+    <label class="field" style="margin-top:14px">Search in Dutch or English<input id="find" type="search" autocomplete="off"></label>
+    <div id="found"></div>
+    <div id="stages"></div>
+  </div>
+  <div id="p-signs" class="page" hidden>
+    <div id="signsNow"></div>
+    <h2>The other sets</h2>
+    <div id="signsAll"></div>
+    <p class="mute" style="margin-top:20px">Signs are from Nederlandse Gebarentaal (NGT). The videos are in the Nederlands Gebarencentrum's free dictionary.</p>
+  </div>
+  <div id="p-settings" class="page" hidden>
+    <h1>Settings</h1>
+    <details><summary>About me</summary><div class="in" id="about"></div></details>
+    <details id="saveBox"><summary>Saving to GitHub</summary><div class="in"><div id="gh"></div><p id="syncMsg" role="status"></p></div></details>
+    <h2>Backup voice lessons</h2>
+    <p class="mute">For when ChatGPT isn't working. The app does the talking and listening itself.</p>
+    <details><summary>Start a backup lesson</summary><div class="in" id="backup"></div></details>
+    <details><summary>Check my mic and voice</summary><div class="in" id="mic"></div></details>
+    <details><summary>Speaking speed</summary><div class="in" id="speed"></div></details>
+    <label class="switch"><input type="checkbox" id="hands"><span class="track"></span><span><b>Hands-free</b><small>It listens and moves on by itself. Keep the screen on.</small></span></label>
+  </div>
+  <nav class="tabs" aria-label="Pages"><button data-tab="today" aria-current="page">Today</button><button data-tab="words">Words</button><button data-tab="signs">Signs</button><button data-tab="settings">Settings</button></nav>
 </main>
 
 <main id="lesson" hidden>
@@ -47,6 +79,7 @@
   </div>
 </main>
 <script src="lessons.js"></script>
+<script src="words.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

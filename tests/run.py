@@ -38,19 +38,44 @@ try:
         print('failing week 3 resets it:', r == [False, False, False])
         r = g.evaluate("()=>{const a=merge({'p:1':{v:8,t:5}},{'p:1':{v:9,t:7},'p:2':{v:8,t:1},junk:{t:1}});return a['p:1'].v===9&&!!a['p:2']&&!a.junk}"); print('merge:', r)
         print('errors:', errs or 'none')
-        g.evaluate("()=>{window.answer=()=>'Goede morgen';document.querySelector('#micGo').click()}"); g.wait_for_timeout(300); print('mic test:', g.inner_text('#micOut', timeout=2000) or g.evaluate("$('micOut').textContent"))
-        # Tap mode by hand, plus screenshots
+        # ChatGPT prompt and recap
+        c3 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, permissions=['clipboard-read', 'clipboard-write']); q = c3.new_page(); q.on('pageerror', lambda e: print('ERR', e)); q.on('console', lambda m: print('ERR', m.text) if m.type == 'error' else None)
+        c3.route('https://chatgpt.com/**', lambda r: r.fulfill(body='ChatGPT')); q.add_init_script(MOCK); q.goto('http://localhost:8123/'); q.wait_for_timeout(300)
         out = pathlib.Path('/tmp/shots'); out.mkdir(exist_ok=True)
-        for scheme in ('light', 'dark'):
-            c2 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme=scheme); q = c2.new_page(); q.on('pageerror', lambda e: print('ERR', e))
-            q.add_init_script(MOCK + "window.answer=()=>'banaan';"); q.goto('http://localhost:8123/')
-            q.evaluate("()=>{for(let i=1;i<8;i++)put('p:'+i,9);put('s:8-1',1);render()}"); q.wait_for_timeout(700)
-            q.screenshot(path=out / f'home-{scheme}.png')
-            q.click('.go'); q.wait_for_selector('[data-a=next]'); q.wait_for_timeout(200); q.click('[data-a=next]'); q.wait_for_selector('[data-a=mic]'); q.wait_for_timeout(300); q.screenshot(path=out / f'ask-{scheme}.png')
-            q.click('[data-a=mic]'); q.wait_for_timeout(300); q.click('[data-a=mic]'); q.wait_for_selector('[data-a=miss]'); q.wait_for_timeout(300); q.screenshot(path=out / f'wrong-{scheme}.png')
-            q.click('#quit'); q.wait_for_selector('#home:not([hidden])')
-            q.evaluate("()=>{run(4,1)}"); q.wait_for_timeout(300); q.click('[data-a=next]'); q.wait_for_timeout(400); q.click('[data-a=skip]'); q.wait_for_timeout(500); q.click('[data-a=skip]');q.wait_for_timeout(400);q.click('[data-a=skip]');q.wait_for_timeout(500); q.screenshot(path=out / f'learn-{scheme}.png')
-            q.click('#quit'); q.wait_for_timeout(200); q.click('[data-week="6"]'); q.wait_for_timeout(300); q.screenshot(path=out / f'week-{scheme}.png')
-            print(scheme, 'sideways scroll:', q.evaluate('document.documentElement.scrollWidth>innerWidth'))
+        print('starts at:', q.inner_text('#next p >> nth=0')); q.screenshot(path=out / 'today.png')
+        with c3.expect_page() as np: q.click('#go')
+        print('opened:', np.value.url); np.value.close()
+        clip = q.evaluate('navigator.clipboard.readText()'); pathlib.Path('/tmp/prompt1.txt').write_text(clip)
+        print('copied matches preview:', clip.strip() == q.input_value('#promptText').strip())
+        def recap(w, s, score='none', wrong='none', done='yes'):
+            q.fill('#recap', f'Sure!\n**DUTCH RECAP**\nWeek: {w}\nSession: {s}\nDone: {done}\nScore: {score}\nWrong: {wrong}\nEND'); msg = q.inner_text('#recapOut')
+            if q.is_visible('#recapSave'): q.click('#recapSave')
+            return msg.replace('\n', ' '), q.inner_text('#recapOut')
+        pos = lambda: q.evaluate("current()+'-'+nextSes(current())")
+        hard = lambda: q.evaluate('hardOnes().map(i=>i.nl)')
+        print(recap(1, 1, wrong='Hoi; goede avond (good evening); banana'), pos(), hard())
+        p2 = q.input_value('#promptText'); print('s2 brings back hoi:', 'MY DIFFICULT WORDS\n1. ' in p2 and 'hoi = hi' in p2.split('MY DIFFICULT')[1]); q.click('#go')
+        print(recap(1, 2), pos()); p3 = q.input_value('#promptText'); pathlib.Path('/tmp/prompt3.txt').write_text(p3); q.click('#go'); q.bring_to_front()
+        print(recap(1, 3, '7/10', '\n- tot ziens\n- alsjeblieft\n- doei'), pos(), hard()); q.screenshot(path=out / 'failed.png')
+        q.evaluate("()=>{put('s:1-1',1);put('s:1-2',1);render()}"); q.click('#go'); q.bring_to_front()
+        print(recap(1, 3, '8/10', 'tot ziens; doei'), pos(), q.evaluate("get('p:1')")); print('same one twice:', recap(1, 3, '8/10', 'tot ziens; doei')[1])
+        print('no score:', recap(2, 3)[0], '| rubbish:', (q.fill('#recap', 'hello'), q.inner_text('#recapOut'))[1], '| not done:', recap(2, 1, done='no'), pos()); q.fill('#recap', '')
+        bad = q.evaluate("""()=>{const o=[];for(const w of WEEKS)for(const s of[1,2,3]){sel={w:w.n,s};const L=lessonFor(w.n,s),t=buildPrompt(w.n,s);if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+w.n+'-'+s);if(s===3&&L.length!==10)o.push('q '+w.n);if(s<3&&!L.length)o.push('empty '+w.n);
+          for(const x of L)if(!t.includes(byId(x.id).nl))o.push('missing '+x.id);if(t.length>9000)o.push('long '+w.n+'-'+s+' '+t.length);
+          const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nSession: '+s+'\\nDone: yes\\nScore: 5/10\\nWrong: '+L.map(x=>byId(x.id).nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==new Set(L.map(x=>x.id)).size)o.push('recap '+w.n+'-'+s)}sel=null;return o}"""); print('all 72 prompts:', bad or 'ok')
+        # Flashcards, words, signs
+        q.evaluate("()=>{put('g:kat',1)}"); q.click('#cardGo'); n = 0
+        while q.is_hidden('#home') and n < 60:
+            n += 1; q.wait_for_timeout(25)
+            if n == 2: q.screenshot(path=out / 'card.png')
+            for a in ('flip', 'yes', 'next'):
+                x = q.query_selector(f'#mainbtn [data-a={a}]')
+                if x: x.click(); break
+        print('flashcards finished:', q.evaluate("get('f:day')===today()"), q.evaluate('window.lastError&&String(lastError)'))
+        q.click('[data-tab=words]'); q.fill('#find', 'cheese'); print('search:', q.inner_text('#found').replace('\n', ' ')); q.fill('#find', ''); q.click('#g1 > summary'); q.click('#wk1 > summary'); q.wait_for_timeout(200); q.evaluate('scrollTo(0,0)'); q.screenshot(path=out / 'words.png')
+        q.click('[data-tab=signs]'); q.screenshot(path=out / 'signs.png'); print('sign links:', q.evaluate("document.querySelectorAll('#p-signs a[href*=\"/gloss/\"]').length"))
+        q.click('[data-tab=settings]'); q.click('text=Start a backup lesson'); q.wait_for_timeout(100); q.screenshot(path=out / 'settings.png'); q.click('#backup [data-run]'); q.wait_for_timeout(300); print('backup opens:', q.is_visible('#lesson')); q.click('#quit')
+        for x in ('today', 'words', 'signs', 'settings'): q.click(f'[data-tab={x}]'); assert not q.evaluate('document.documentElement.scrollWidth>innerWidth'), x
+        c4 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme='dark'); d = c4.new_page(); d.goto('http://localhost:8123/'); d.wait_for_timeout(500); d.screenshot(path=out / 'dark.png')
         b.close()
 finally: srv.kill()

@@ -7,14 +7,15 @@ const PASS = 8, QUIZ = 10;
 
 /* ---------- Progress ----------
    Every value is stored with the time it changed (t), so two devices can be merged by keeping the newest.
-   s:1-2 = week 1 session 2, p:1 = week 1 passed, i:hallo = how a phrase is going */
+   s:1-2 = week 1 session 2, p:1 = week 1 passed, sc:1 = last score, q:1-3 = phrases in the prompt that was copied,
+   i:hallo = how a phrase is going, h:hallo = marked difficult by hand, g:kat = sign learnt, f:day = last flashcard day */
 const KEY = 'dutchLessons';
 const LG = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const LS = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
 function clean(d) {
   const o = {};
   if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) {
-    if (/^(s:\d+-[123]|p:\d+|i:.{1,80}|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
+    if (/^(s:\d+-[123]|p:\d+|sc:\d+|q:\d+-[123]|[ihg]:.{1,80}|f:day|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
   }
   return o;
 }
@@ -36,16 +37,19 @@ function numNL(n) {
   const u = n % 10, t = TENS[n / 10 | 0];
   return u ? ONES[u] + (/e$/.test(ONES[u]) ? 'ën' : 'en') + t : t;
 }
+const SAY1 = 'nuhl ayn tvay dree feer feyf zehss ZAY-fuh ahkht NAY-khuh teen ehlf tvaalf DEHR-teen FAYR-teen FEYF-teen ZEHSS-teen ZAY-fuhn-teen AHKH-teen NAY-khuhn-teen'.split(' ');
+const SAY10 = ',,TVIN-tuhkh,DEHR-tuhkh,FAYR-tuhkh,FEYF-tuhkh,ZEHSS-tuhkh,ZAY-fuhn-tuhkh,TAHKH-tuhkh,NAY-khuhn-tuhkh'.split(',');
+const numSay = n => (n < 20 ? SAY1[n] : (n % 10 ? SAY1[n % 10] + '-uhn-' : '') + SAY10[n / 10 | 0]);
 const myName = () => get('set:name', 'Martina');
 const myAge = () => get('set:age', 20);
-const fill = s => s.replace(/\{name\}/g, myName()).replace(/\{age\}/g, numNL(myAge())).replace(/\{ageEn\}/g, myAge());
+const fill = s => s.replace(/\{name\}/g, myName()).replace(/\{age\}/g, numNL(myAge())).replace(/\{ageEn\}/g, myAge()).replace(/\{ageSay\}/g, numSay(myAge()));
 
 /* ---------- Phrases ---------- */
 const ITEMS = [];
 for (const w of WEEKS) (w.items || []).forEach((r, i) => {
   const o = r[3] || {};
   ITEMS.push({ id: r[0].toLowerCase().replace(/[{}?!.,]/g, '').replace(/ /g, '-'), nlRaw: r[0], enRaw: r[1], tip: r[2], accRaw: o.acc || [], enOk: o.enOk || [], hear: !!o.hear, week: w.n, ses: i < w.split ? 1 : 2,
-    get nl() { return fill(this.nlRaw); }, get en() { return fill(this.enRaw); }, get acc() { return this.accRaw.map(fill); } });
+    get nl() { return fill(this.nlRaw); }, get en() { return fill(this.enRaw); }, get say() { return fill(SAY[this.nlRaw] || ''); }, get acc() { return this.accRaw.map(fill); } });
 });
 const week = n => WEEKS[n - 1];
 const itemsOf = n => ITEMS.filter(i => i.week === n);
@@ -279,7 +283,7 @@ async function info(o, speech) {
   if (!act) await waitAct();
 }
 
-const learn = it => () => turn({ card: { kick: 'New. Listen, then say it back', big: it.nl, sub: it.en, tip: it.tip }, nl: it.nl, en: it.en, tries: 3,
+const learn = it => () => turn({ card: { kick: 'New. Listen, then say it back', big: it.nl, sub: it.en, tip: `Say: ${it.say}. ${it.tip}` }, nl: it.nl, en: it.en, tries: 3,
   prompt: [[it.nl, 'nl', true], [it.nl, 'nl'], [it.en, 'en']], again: [[it.nl, 'nl']], test: a => judge(a, [it.nl, ...it.acc]) });
 const recall = (it, kick) => () => turn({ hidden: true, card: { kick: kick || 'How do you say this in Dutch?', sub: it.en }, nl: it.nl, en: it.en, after: it.tip,
   prompt: [[`How do you say: ${it.en}?`, 'en']], test: a => judge(a, [it.nl, ...it.acc]) });
@@ -292,7 +296,10 @@ const hear = (it, kick) => () => {
 const roleTurn = (R, t, n) => () => turn({ hidden: true, card: { kick: `${R.who} says`, big: t.a, sub: t.en, tip: t.go }, nl: fill(t.ex), en: 'One good answer', tries: 3,
   prompt: [[t.a, 'nl'], [t.go, 'en']], again: [[t.a, 'nl']], test: a => judge(a, [t.ex, ...(t.ok || [])]) });
 
-const record = (it, ok) => { const o = ST['i:' + it.id] || {}; put('i:' + it.id, ok ? 1 : 0, { r: (o.r || 0) + (ok ? 1 : 0), w: (o.w || 0) + (ok ? 0 : 1) }); };
+// c counts right answers in a row. A phrase stops being difficult after two.
+const record = (it, ok) => { const o = ST['i:' + it.id] || {}; put('i:' + it.id, ok ? 1 : 0, { r: (o.r || 0) + (ok ? 1 : 0), w: (o.w || 0) + (ok ? 0 : 1), c: ok ? (o.c || 0) + 1 : 0 }); if (ok && ST['i:' + it.id].c >= 2 && get('h:' + it.id)) put('h:' + it.id, 0); };
+const isHard = it => { const o = ST['i:' + it.id]; return !!get('h:' + it.id) || !!(o && o.w && (o.c || 0) < 2); };
+const hardOnes = () => ITEMS.filter(isHard).sort((x, y) => ((ST['i:' + y.id] || {}).w || 0) - ((ST['i:' + x.id] || {}).w || 0));
 const weak = it => { const o = ST['i:' + it.id]; return o ? (o.v ? 0 : 3) + (o.w || 0) / ((o.r || 0) + (o.w || 0) + 1) + Math.random() : 1 + Math.random(); };
 const weakest = (list, n) => list.slice().sort((a, b) => weak(b) - weak(a)).slice(0, n);
 
@@ -335,15 +342,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 async function run(n, s) {
   if (busy) return;
   busy = true; paused = false; KNOWN = null;
-  $('home').hidden = true; $('lesson').hidden = false; window.scrollTo(0, 0);
-  holdScreen();
+  openLesson();
   const P = plan(n, s); let score = 0, passed = false; const missed = [];
   try {
     for (let i = 0; i < P.length; i++) {
       const p = P[i];
       $('prog').style.width = (i / P.length * 100) + '%'; $('step').textContent = `${i + 1}/${P.length}`;
       if (p.result) {
-        passed = score >= PASS;
+        passed = score >= PASS; put('sc:' + n, score);
         if (passed) { put('s:' + n + '-3', 1); put('p:' + n, score); } // saved now, so stopping during the role play loses nothing
         await results(n, score, passed, missed);
         if (!passed) break;
@@ -354,15 +360,19 @@ async function run(n, s) {
       if (p.score) { if (r === 'ok') score++; else if (!missed.includes(p.it)) missed.push(p.it); }
     }
     if (s < 3) put(`s:${n}-${s}`, 1);
-    else if (!passed) [1, 2].forEach(x => put(`s:${n}-${x}`, 0));
+    else if (!passed && !ST['p:' + n]) [1, 2].forEach(x => put(`s:${n}-${x}`, 0));
     $('prog').style.width = '100%';
     if (s < 3 || passed) await info({ kick: 'Done', sub: s < 3 ? `Session ${s} finished.` : n < 24 ? `Week ${n} finished. The lights are on.` : 'That\'s all 24 weeks. Goed gedaan!', tip: s < 3 ? 'Use one of these on somebody today if you can.' : n < 24 ? `Next up: ${week(n + 1).topic}.` : 'Go and find someone to talk to.', btn: 'Back home' }, s < 3 ? 'Done. That\'s the session finished.' : 'Done. That\'s the week finished.');
   } catch (e) { if (e !== QUIT) { console.error(e); window.lastError = e; } }
+  closeLesson();
+}
+function openLesson() { $('home').hidden = true; $('lesson').hidden = false; window.scrollTo(0, 0); holdScreen(); }
+function closeLesson() {
   click = null; busy = false;
   if (synth) synth.cancel(); if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
   if (wake) { wake.release().catch(() => {}); wake = null; }
   $('lesson').hidden = true; $('home').hidden = false;
-  render(); if (GH) pushSync();
+  sel = null; render(); if (GH) pushSync();
 }
 async function results(n, score, passed, missed) {
   card({ kick: `${score} out of ${QUIZ}`, sub: passed ? 'You passed the week.' : 'Do this week once more.', tip: passed ? (missed.length ? 'These ones still need work:' : 'Not one wrong.') : `You need ${PASS}. Repeating a week is normal, that's the point of going slowly.` });
@@ -399,25 +409,240 @@ function house(n, lit) {
   for (let r = rows - 1; r >= 0; r--) for (let i = 0; i < 2; i++, k++) w += `<rect class="w ${k < lit ? 'lit' : ''}" x="${i ? 30 : 11}" y="${(y + 8 + r * gap).toFixed(1)}" width="11" height="${Math.min(17, gap - 6).toFixed(1)}" stroke="#f3ede0" stroke-width="1.500"/>`;
   return `<svg viewBox="0 0 52 150" aria-hidden="true"><path d="${roof}" fill="${c}" stroke="#f3ede0" stroke-opacity=".55" stroke-width="1.200"/>${w}<rect x="20" y="124" width="12" height="26" fill="#12222d" stroke="#f3ede0" stroke-width="1.200"/></svg>`;
 }
+/* ---------- The ChatGPT lesson ---------- */
+const DAY = 864e5, byId = id => ITEMS.find(i => i.id === id);
+let sel = null; // the session on screen, when she picks a different one from the next in line
+const chosen = () => sel || { w: current(), s: nextSes(current()) };
+let draft = null;
+// Which phrases go in the prompt. Kept for a day once copied, so the recap is matched to the right questions.
+function lessonFor(w, s) {
+  const k = `q:${w}-${s}`, st = ST[k];
+  if (st && Date.now() - st.t < DAY && Array.isArray(st.v) && st.v.length && st.v.every(q => q && byId(q.id))) return st.v;
+  const sig = k + hardOnes().map(i => i.id) + myName() + myAge();
+  if (draft && draft.sig === sig) return draft.v;
+  let v; const W = week(w), has = new Set(), add = (list, as) => list.filter(i => !has.has(i.id)).map(i => { has.add(i.id); return { id: i.id, as }; });
+  if (s === 3) {
+    const qs = quizItems(w), seen = new Set();
+    v = qs.map(i => { const twice = seen.has(i.id); seen.add(i.id); return { id: i.id, as: i.hear !== twice ? 'hear' : 'say' }; });
+  } else if (W.review) {
+    const other = (get(`q:${w}-${3 - s}`, []) || []).map(q => q.id);
+    const p = W.reviewAll ? ITEMS : pool(w), fresh = p.filter(i => !other.includes(i.id));
+    v = add(weakest(fresh, 10), 'back');
+  } else {
+    v = add(itemsOf(w).filter(i => i.ses === s), 'new');
+    const inUse = new Set(itemsOf(w).map(i => i.id));
+    v.push(...add(hardOnes().filter(i => !inUse.has(i.id) || i.ses < s).slice(0, 5), 'hard'));
+    if (s === 2) v.push(...add(itemsOf(w).filter(i => i.ses === 1), 'back'));
+  }
+  draft = { sig, v };
+  return v;
+}
+const line = it => `${it.nl} = ${it.en} (say: ${it.say})`;
+function buildPrompt(w, s) {
+  const W = week(w), L = lessonFor(w, s), pick = as => L.filter(q => q.as === as).map(q => byId(q.id));
+  const list = a => a.map((it, i) => `${i + 1}. ${line(it)}`).join('\n');
+  const out = [`You are my Dutch teacher. This is a short voice lesson: week ${w}, session ${s}, "${W.topic}".`,
+    `RULES
+- Speak Netherlands Dutch, the way people do in Amsterdam. Never Flemish.
+- Speak slowly the whole way through. Say each Dutch phrase very slowly first, then at a normal easy pace.
+- I'm a complete beginner. Talk to me in English and only use the Dutch written below.
+- Only teach what's listed. Don't add words, phrases or grammar, even if I seem to be doing well.
+- Do one thing at a time, then stop and wait for me to answer.
+- If I get something wrong, tell me the right version, let me try once more, then move on.
+- Be honest about my pronunciation. If you couldn't make out what I said, ask me to say it again.
+- In the pronunciation notes, kh is the ch in loch, ey is between "may" and "my", uy is "ow" with the lips pushed forward, eu is "ay" with rounded lips, ew is "ee" with rounded lips, aa is a long "ah" and capitals are stressed. Use real Dutch sounds, don't read the notes out.`];
+  if (s === 3) {
+    const R = W.role;
+    out.push(`PART 1: SHORT ROLE PLAY
+Scene: ${R.title}. You play: ${R.who}. Say your line in slow Dutch, then wait for my answer. If I'm stuck, tell me in English what to say. This part isn't scored.
+${R.turns.map((t, i) => `${i + 1}. You say: ${fill(t.a)} (${t.en}) I should: ${t.go} Good answer: ${fill(t.ex)}`).join('\n')}`);
+    out.push(`PART 2: 10 QUESTIONS
+Ask exactly these, in this order, one at a time. Don't give me the answer first. One point only if I get it right first time without help. If I get it wrong, tell me the answer, have me say it once, and move on. A strong accent is fine if a Dutch person would understand me. Keep count.
+${L.map((q, i) => { const it = byId(q.id); return q.as === 'hear' ? `${i + 1}. Say "${it.nl}" and ask me what it means. Answer: ${it.en}` : `${i + 1}. Ask me how to say "${it.en}" in Dutch. Answer: ${it.nl} (say: ${it.say})`; }).join('\n')}`);
+  } else {
+    const fresh = pick('new'), hard = pick('hard'), back = pick('back');
+    if (fresh.length) out.push(`NEW TODAY\n${list(fresh)}`);
+    out.push(W.review ? `REVIEW, NOTHING NEW TODAY\n${list(back)}` : `MY DIFFICULT WORDS\n${hard.length ? list(hard) : 'None yet.'}`);
+    if (!W.review && back.length) out.push(`FROM SESSION 1, FOR PRACTICE ONLY\n${list(back)}`);
+    out.push(`HOW TO RUN IT\n${(W.review ? ['Go through the list. For each one, ask me how to say it in Dutch, then have me say it again after you.', 'Then mix them up and ask me what they mean, or how to say them.']
+      : [...(hard.length ? ['Start with my difficult words. Ask me each one, then practise it with me.'] : []), 'Teach the new ones one by one. Say it, give me the English, and have me repeat it twice.', s === 2 ? 'Then ask me easy questions I can answer with today\'s phrases and the ones from session 1.' : 'Then mix up the new ones and test me on each, both ways.'])
+      .concat('Finish after about 10 to 15 minutes.').map((t, i) => `${i + 1}. ${t}`).join('\n')}`);
+  }
+  out.push(`RECAP
+When we've finished, tell me to end voice and type "recap". When I type it, reply with only this, as plain text, in exactly this format:
+
+DUTCH RECAP
+Week: ${w}
+Session: ${s}
+Done: yes
+Score: ${s === 3 ? 'X/10' : 'none'}
+Wrong: phrase; phrase
+END
+
+- Done is "no" if we stopped before the end.
+${s === 3 ? '- Score is how many of the 10 questions I got right.\n' : ''}- Wrong lists every ${s === 3 ? 'question I missed' : 'phrase I struggled with'}, using the Dutch exactly as written above, separated by semicolons. If there were none, write "Wrong: none".
+- Be strict and truthful. Don't round up.`);
+  out.push('Reply to this message with only: "Ready. Tap the voice button." Then start the lesson as soon as I speak.');
+  return out.join('\n\n');
+}
+// Has to finish inside the tap, because ChatGPT opens straight after
+function copyText(t) {
+  const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(a); a.select(); a.setSelectionRange(0, t.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  a.remove();
+  if (!ok && navigator.clipboard) { navigator.clipboard.writeText(t).catch(() => {}); ok = true; }
+  return ok;
+}
+
+/* ---------- Reading the recap ---------- */
+function findItem(t) {
+  const h = flat(norm(t.replace(/\(.*?\)/g, '').split(' = ')[0])); if (!h) return null;
+  let best = null, top = 0;
+  for (const it of ITEMS) for (const a of [it.nl]) { const m = sim(h, flat(norm(a))); if (m > top) { top = m; best = it; } }
+  return top >= .8 ? best : null;
+}
+function readRecap(text) {
+  const t = text.replace(/[*_`#>]/g, '').replace(/\r/g, ''), f = n => { const m = t.match(new RegExp('^[ \\t-]*' + n + '[ \\t]*:[ \\t]*(.*)$', 'im')); return m && m[1].trim(); };
+  const w = parseInt(f('Week'), 10), s = parseInt(f('Session'), 10);
+  if (!(w >= 1 && w <= 24) || !(s >= 1 && s <= 3)) return { error: 'I can\'t find a week and session in that. Paste the whole recap, starting at "DUTCH RECAP".' };
+  const done = !/^n/i.test(f('Done') || 'yes'), sm = (f('Score') || '').match(/(\d+)\s*(?:\/|out of)\s*10/i) || (f('Score') || '').match(/^(\d+)$/), score = sm ? +sm[1] : null;
+  if (s === 3 && done && (score === null || score > 10)) return { error: 'There\'s no score out of 10 in that recap. Ask ChatGPT for it again.' };
+  // Wrong can be on one line or a list underneath
+  const m = t.match(/^[ \t-]*Wrong[ \t]*:([\s\S]*?)(?=^[ \t]*END\b|^[ \t-]*(?:Week|Session|Done|Score)[ \t]*:|(?![\s\S]))/im);
+  if (!m) return { error: 'The "Wrong" line is missing. Ask ChatGPT for the recap again.' };
+  const wrong = [], lost = [];
+  if (!/^\s*[-•]?\s*(none|geen|nothing|n\/a|-)?\s*\.?\s*$/i.test(m[1])) for (const part of m[1].split(/[;|\n]/).map(x => x.replace(/^[\s\-•\d.)]+/, '').trim()).filter(Boolean)) {
+    const it = findItem(part), bits = it ? [part] : part.split(',').map(x => x.trim()).filter(Boolean);
+    for (const b of bits) { const x = findItem(b); if (x) { if (!wrong.includes(x)) wrong.push(x); } else lost.push(b); }
+  }
+  return { w, s, done, score: s === 3 ? score : null, wrong, lost };
+}
+function describe(r) {
+  const o = [`<b>Week ${r.w}, session ${r.s}${r.score !== null ? `: ${r.score} out of 10` : ''}</b>`];
+  if (!r.done) o.push('Not finished, so it won\'t be ticked off. The wrong ones still get saved.');
+  else if (r.s === 3) o.push(r.score >= PASS ? (r.w < 24 ? `That's a pass. Week ${r.w + 1} is next.` : 'That\'s a pass, and the last one.') : ST['p:' + r.w] ? 'You\'d already passed this week, so you keep your place.' : `You need ${PASS}, so you'll do week ${r.w} again.`);
+  o.push(r.wrong.length ? 'To bring back: ' + r.wrong.map(i => esc(i.nl)).join('; ') : 'Nothing wrong.');
+  if (r.lost.length) o.push('Not in your lessons, so skipped: ' + r.lost.map(esc).join('; '));
+  if (r.score !== null && r.score + r.wrong.length + r.lost.length > 10) o.push('The score and the wrong list don\'t add up. Check it with ChatGPT before you save.');
+  return o.map(x => `<p>${x}</p>`).join('');
+}
+function saveRecap(text) {
+  const r = readRecap(text); if (r.error) return r.error;
+  const k = `q:${r.w}-${r.s}`, asked = [...new Set((get(k, []) || []).map(q => q && q.id))].map(byId).filter(Boolean);
+  if (!asked.length && LG(KEY + '-last') === text.trim()) return 'You\'ve already saved this one.';
+  const bad = new Set(r.wrong.map(i => i.id));
+  // Everything asked and not on the wrong list counts as right
+  if (r.done) (asked.length || r.s === 3 ? asked : itemsOf(r.w).filter(i => i.ses === r.s)).forEach(i => { if (!bad.has(i.id)) record(i, true); });
+  r.wrong.forEach(i => record(i, false));
+  if (r.done) {
+    if (r.s < 3) put(`s:${r.w}-${r.s}`, 1);
+    else {
+      put('sc:' + r.w, r.score);
+      if (r.score >= PASS) { put(`s:${r.w}-3`, 1); put('p:' + r.w, r.score); }
+      else if (!ST['p:' + r.w]) [1, 2].forEach(x => put(`s:${r.w}-${x}`, 0));
+    }
+  }
+  put(k, []); LS(KEY + '-last', text.trim()); sel = null; draft = null;
+  return null;
+}
+
+/* ---------- Flashcards ---------- */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function deck() {
+  let met = ITEMS.filter(i => ST['i:' + i.id] || get('h:' + i.id) || get(`s:${i.week}-${i.ses}`) || ST['p:' + i.week]);
+  if (!met.length) met = itemsOf(current()).filter(i => i.ses === 1);
+  const hard = hardOnes().slice(0, 5), rest = shuffle(met.filter(i => !hard.includes(i))).sort((x, y) => ((ST['i:' + x.id] || {}).t || 0) - ((ST['i:' + y.id] || {}).t || 0));
+  const signs = shuffle(SIGNS.flat().filter(g => get('g:' + g[0]))).slice(0, 2);
+  return [...shuffle([...hard, ...rest.slice(0, 10 - hard.length)]).map(it => ({ it, nlFirst: Math.random() < .5 })), ...signs.map(g => ({ g }))];
+}
+async function flash(c, again) {
+  const kick = again ? 'One more go' : '';
+  if (c.g) {
+    card({ kick: 'Sign this, and say the Dutch out loud', big: c.g[0], sub: c.g[1], tip: `Say: ${c.g[2]}` });
+    $('opts').innerHTML = `<a class="btn" target="_blank" rel="noopener" href="${signUrl(c.g[3])}">Watch the sign</a>`;
+    buttons(['yes', 'Got it'], [['no', 'Not yet']]);
+    const a = await waitAct(); if (a === 'no') put('g:' + c.g[0], 0);
+    return true;
+  }
+  const { it, nlFirst } = c;
+  card(nlFirst ? { kick: kick || 'What does this mean?', big: it.nl } : { kick: kick || 'Say it in Dutch', sub: it.en });
+  buttons(['flip', 'Show answer'], nlFirst ? [['play', 'Hear it']] : []);
+  let a; while ((a = await waitAct()) === 'play') await either(speak(it.nl, 'nl'));
+  card({ kick: nlFirst ? 'What does this mean?' : 'Say it in Dutch', big: it.nl, sub: it.en, tip: `Say: ${it.say}` });
+  buttons(['yes', 'Got it'], [['no', 'Not yet'], ['play', 'Hear it'], ['slow', 'Slowly']]);
+  a = await sayAll([[it.nl, 'nl']]);
+  for (;;) { a = a || await waitAct(); if (a === 'play' || a === 'slow') a = await sayAll([[it.nl, 'nl', a === 'slow']]); else return a === 'yes'; }
+}
+async function cards() {
+  if (busy) return; busy = true; openLesson();
+  const D = deck(), redo = []; let got = 0;
+  try {
+    for (let i = 0; i < D.length; i++) {
+      $('prog').style.width = (i / D.length * 100) + '%'; $('step').textContent = `${i + 1}/${D.length}`;
+      const ok = await flash(D[i]); if (D[i].it) { record(D[i].it, ok); if (ok) got++; else redo.push(D[i]); }
+    }
+    for (const c of redo) await flash(c, true);
+    put('f:day', today()); $('prog').style.width = '100%';
+    const n = D.filter(c => c.it).length;
+    card({ kick: 'Done for today', sub: `${got} out of ${n} first time.`, tip: redo.length ? 'The ones you missed are in your difficult words.' : 'Nothing to bring back.' });
+    buttons(['next', 'Back home'], []); await waitAct();
+  } catch (e) { if (e !== QUIT) { console.error(e); window.lastError = e; } }
+  closeLesson();
+}
+
+/* ---------- Pages ---------- */
+const TABS = ['today', 'words', 'signs', 'settings'];
+function tab(t, keep) {
+  TABS.forEach(x => { $('p-' + x).hidden = x !== t; const b = document.querySelector(`[data-tab="${x}"]`); if (x === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (!keep) window.scrollTo(0, 0);
+  if (t === 'today') centre();
+}
+const centre = () => requestAnimationFrame(() => { $('houses').scrollLeft = Math.max(0, (current() - 1) * 52 - $('houses').clientWidth / 2 + 46); });
+const row = it => `<div class="ph"><button class="say" data-say="${ITEMS.indexOf(it)}" aria-label="Hear ${esc(it.nl)}">${EAR}</button><span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small><small class="pr">${esc(it.say)}</small></span><button class="star" data-star="${ITEMS.indexOf(it)}" aria-pressed="${isHard(it)}">${isHard(it) ? 'Got it now' : 'Mark difficult'}</button></div>`;
+const signRow = g => `<div class="ph"><span><b lang="nl">${esc(g[0])}</b><small>${esc(g[1])}</small><small class="pr">${esc(g[2])}</small></span><a class="btn" target="_blank" rel="noopener" href="${signUrl(g[3])}" aria-label="Watch the sign for ${esc(g[0])}">Watch</a><label class="tick"><input type="checkbox" data-sign="${esc(g[0])}" ${get('g:' + g[0]) ? 'checked' : ''}>Know it</label></div>`;
 function render() {
-  const cur = current(), s = nextSes(cur), w = week(cur), done = WEEKS.filter(x => ST['p:' + x.n]).length;
+  const cur = current(), { w: n, s } = chosen(), w = week(n), done = WEEKS.filter(x => ST['p:' + x.n]).length;
   $('count').textContent = `${done} of 24 weeks`;
   $('houses').innerHTML = WEEKS.map(x => {
     const lit = ST['p:' + x.n] ? 6 : (sesDone(x.n, 1) ? 2 : 0) + (sesDone(x.n, 2) ? 2 : 0), svg = house(x.n, lit);
     return `<button class="house ${x.n === cur ? 'now' : ''}" data-week="${x.n}" aria-label="Week ${x.n}, ${esc(x.topic)}${ST['p:' + x.n] ? ', passed' : ''}">${svg}<div class="refl">${svg}</div><span class="lab">${x.n}</span></button>`;
   }).join('');
-  requestAnimationFrame(() => { $('houses').scrollLeft = Math.max(0, (cur - 1) * 52 - $('houses').clientWidth / 2 + 46); });
-  const names = ['Learn', 'Learn and use', 'Review'];
-  $('next').innerHTML = `<p>Week ${cur}, ${STAGES.find(g => cur >= g.from && cur <= g.to).name.toLowerCase()}</p><h1>${esc(w.topic)}</h1><p>${esc(w.note)}</p>
-    <button class="go" data-run="${cur}-${s}">Start session ${s}</button>
-    <div class="dots">${names.map((t, i) => `<button data-run="${cur}-${i + 1}" class="${sesDone(cur, i + 1) ? 'done' : ''}" aria-label="Session ${i + 1}, ${t}${sesDone(cur, i + 1) ? ', done' : ''}">${i + 1}. ${t}</button>`).join('')}</div>`;
-  $('hands').checked = get('set:hands', false);
+  centre();
+  const names = ['Learn', 'Learn and use', 'Review'], L = lessonFor(n, s), uniq = [...new Set(L.map(q => q.id))].map(byId), last = get('sc:' + n);
+  $('next').innerHTML = `<p>Week ${n}, session ${s}</p><h1>${esc(w.topic)}</h1><p>${s === 3 ? `A short role play, then 10 questions. Get ${PASS} and you move on.` : esc(w.note)}</p>${last !== undefined && !ST['p:' + n] ? `<p>Last score: ${last} out of 10.</p>` : ''}
+    <a class="go" id="go" href="https://chatgpt.com/" target="_blank" rel="noopener">Start today's lesson</a>
+    <p class="hint" id="goMsg" role="status">Copies the lesson and opens ChatGPT. Paste it, send it, then tap the voice button.</p>
+    <div class="dots">${names.map((t, i) => `<button data-pick="${n}-${i + 1}" class="${sesDone(n, i + 1) ? 'done' : ''}" aria-pressed="${i + 1 === s}">${i + 1}. ${t}</button>`).join('')}</div>
+    ${sel ? '<button class="btn" data-pick="0" style="margin-top:12px">Back to my next session</button>' : ''}`;
+  $('todayList').innerHTML = uniq.map(row).join('');
+  $('promptText').value = buildPrompt(n, s);
+  const f = get('f:day') === today();
+  $('cardMsg').textContent = f ? 'Done today. You can do another round if you like.' : 'About two minutes, difficult words first.';
+  const hard = hardOnes();
+  $('hard').innerHTML = hard.length ? hard.map(row).join('') : '<p class="mute">None yet. Anything you get wrong lands here until you get it right twice in a row. You can add your own from the list below.</p>';
   const open = new Set([...document.querySelectorAll('#stages details[open]')].map(d => d.id));
-  $('stages').innerHTML = STAGES.map(g => `<details id="g${g.n}"><summary>${g.name} (${g.from} to ${g.to})</summary>${WEEKS.slice(g.from - 1, g.to).map(x => `<details id="wk${x.n}"><summary>${x.n}. ${esc(x.topic)}${ST['p:' + x.n] ? ' (passed)' : ''}</summary><div class="in"><p class="mute">${esc(x.note)}</p>
-    ${itemsOf(x.n).map(it => `<button class="ph" data-say="${ITEMS.indexOf(it)}"><span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small></span>${EAR}</button>`).join('')}
-    <div class="dots">${[1, 2, 3].map(i => `<button data-run="${x.n}-${i}" class="${sesDone(x.n, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>
+  $('stages').innerHTML = STAGES.map(g => `<details id="g${g.n}"><summary>${g.name} (weeks ${g.from} to ${g.to})</summary>${WEEKS.slice(g.from - 1, g.to).map(x => `<details id="wk${x.n}"><summary>${x.n}. ${esc(x.topic)}${ST['p:' + x.n] ? ` (passed, ${get('p:' + x.n)}/10)` : ''}</summary><div class="in"><p class="mute">${esc(x.note)}</p>
+    ${itemsOf(x.n).map(row).join('')}
+    <div class="dots">${[1, 2, 3].map(i => `<button data-pick="${x.n}-${i}" class="${sesDone(x.n, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>
     ${x.n !== cur ? `<p style="margin:14px 0 0"><button class="btn" data-start="${x.n}">Make this my current week</button></p>` : ''}</div></details>`).join('')}</details>`).join('');
   open.forEach(id => { if ($(id)) $(id).open = true; });
+  const k = (cur - 1) % 4;
+  $('signsNow').innerHTML = `<h1>${cur <= 4 ? `Week ${cur}'s five signs` : 'Going back over set ' + (k + 1)}</h1><p class="mute">Watch the video, copy it, and say the Dutch word out loud while you sign. ${cur > 4 ? 'Your plan has four sets, so from week 5 they come round again.' : 'Go back over last week\'s five first.'} Skip them if it's a busy week.</p>${SIGNS[k].map(signRow).join('')}`;
+  $('signsAll').innerHTML = SIGNS.map((g, i) => (i === k ? '' : `<details><summary>Set ${i + 1}: ${g.map(x => x[0]).join(', ')}</summary><div class="in">${g.map(signRow).join('')}</div></details>`)).join('');
+  $('hands').checked = get('set:hands', false);
+  $('backup').innerHTML = `<p>Week ${cur}, ${esc(week(cur).topic)}. These use your phone's own voice and count the same as a ChatGPT lesson.</p><div class="dots">${[1, 2, 3].map(i => `<button data-run="${cur}-${i}" class="${sesDone(cur, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>`;
+  search();
+}
+function search() {
+  const q = flat(norm($('find').value)), e = $('find').value.trim().toLowerCase(), hit = e ? ITEMS.filter(i => (q && flat(norm(i.nl)).includes(q)) || i.en.toLowerCase().includes(e)) : [];
+  $('found').innerHTML = e ? (hit.map(row).join('') || '<p class="mute">Nothing matches.</p>') : '';
+  $('stages').hidden = !!e;
+}
+function checkRecap() {
+  const t = $('recap').value.trim(), r = t ? readRecap(t) : null;
+  $('recapOut').innerHTML = !r ? '' : r.error ? `<p>${esc(r.error)}</p>` : describe(r);
+  $('recapOut').className = 'fb ' + (!r ? '' : r.error ? 'no' : 'ok'); $('recapSave').hidden = !r || !!r.error;
 }
 function renderSettings() {
   $('mic').innerHTML = `<p>Do this before your first lesson. Play the voice, then tap the mic and say "goedemorgen".</p><div class="dots"><button id="voiceGo">1. Play the voice</button><button id="micGo">2. Test the mic</button></div><p id="micOut" role="status" style="margin-top:12px"></p>`;
@@ -440,15 +665,40 @@ function renderSettings() {
   $('tryRate').onclick = () => speak('Ik spreek een beetje Nederlands', 'nl');
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.a) press(b.dataset.a);
+  const go = e.target.closest('#go');
+  if (go) {
+    const { w, s } = chosen(), L = lessonFor(w, s), t = buildPrompt(w, s);
+    if (copyText(t)) { put(`q:${w}-${s}`, L); if (GH) pushSync(); $('goMsg').textContent = 'Copied. Paste it into ChatGPT, send it, then tap the voice button. Afterwards, type "recap" and paste the reply in the box below.'; }
+    else { e.preventDefault(); $('promptBox').open = true; $('promptText').focus(); $('promptText').select(); $('goMsg').textContent = 'Your browser blocked the copy. Copy the text below by hand, then open ChatGPT.'; }
+    return;
+  }
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.a) press(d.a);
   else if (b.id === 'quit') press('quit');
-  else if (b.dataset.run) { speak(' ', 'en'); const [n, s] = b.dataset.run.split('-'); run(+n, +s); }
-  else if (b.dataset.say) speak(ITEMS[+b.dataset.say].nl, 'nl');
-  else if (b.dataset.start) { put('set:start', +b.dataset.start); const n = +b.dataset.start; if (ST['p:' + n]) { delete ST['p:' + n]; put('s:' + n + '-3', 0); } render(); window.scrollTo(0, 0); }
-  else if (b.dataset.week) { const n = +b.dataset.week, g = STAGES.find(x => n >= x.from && n <= x.to); $('g' + g.n).open = true; const d = $('wk' + n); d.open = true; d.scrollIntoView({ block: 'start' }); }
+  else if (d.tab) tab(d.tab);
+  else if (d.run) { speak(' ', 'en'); const [n, s] = d.run.split('-'); run(+n, +s); }
+  else if (b.id === 'cardGo') { speak(' ', 'nl'); cards(); }
+  else if (d.say) speak(ITEMS[+d.say].nl, 'nl');
+  else if (d.star) {
+    const it = ITEMS[+d.star], o = ST['i:' + it.id];
+    if (isHard(it)) { put('h:' + it.id, 0); if (o) put('i:' + it.id, 1, { r: o.r || 0, w: o.w || 0, c: 2 }); } else put('h:' + it.id, 1);
+    render();
+  }
+  else if (d.pick) { sel = d.pick === '0' ? null : { w: +d.pick.split('-')[0], s: +d.pick.split('-')[1] }; render(); tab('today', !!b.closest('#next')); }
+  else if (d.start) { put('set:start', +d.start); const n = +d.start; if (ST['p:' + n]) { delete ST['p:' + n]; put('s:' + n + '-3', 0); } sel = null; render(); tab('today'); }
+  else if (d.week) { const n = +d.week, g = STAGES.find(x => n >= x.from && n <= x.to); $('find').value = ''; search(); tab('words'); $('g' + g.n).open = true; const x = $('wk' + n); x.open = true; x.scrollIntoView({ block: 'start' }); }
+  else if (b.id === 'recapPaste') navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText().then(t => { $('recap').value = t; checkRecap(); }).catch(() => $('recap').focus()) : $('recap').focus();
+  else if (b.id === 'recapSave') {
+    const err = saveRecap($('recap').value);
+    if (!err) { $('recap').value = ''; render(); if (GH) pushSync(); }
+    $('recapSave').hidden = true; $('recapOut').className = 'fb ' + (err ? 'no' : 'ok');
+    $('recapOut').innerHTML = `<p>${esc(err || `Saved. Next up: week ${current()}, session ${nextSes(current())}.`)}</p>`;
+  }
 });
+$('recap').addEventListener('input', checkRecap);
+$('find').addEventListener('input', search);
 $('hands').onchange = e => put('set:hands', e.target.checked);
+document.addEventListener('change', e => { if (e.target.dataset.sign) { put('g:' + e.target.dataset.sign, e.target.checked ? 1 : 0); document.querySelectorAll(`[data-sign="${e.target.dataset.sign}"]`).forEach(x => { x.checked = e.target.checked; }); } });
 
 /* ---------- GitHub: dutch-lessons.json in the private life-hub-data repo, same access key as the Life hub ---------- */
 const FILE = 'dutch-lessons.json';

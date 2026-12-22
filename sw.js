@@ -1,6 +1,6 @@
 // Keeps the app opening without internet. Bump CACHE when fonts or icons change.
-const CACHE = 'dutch-lessons-v1';
-const FILES = ['./', './style.css', './lessons.js', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './fonts/atkinson.woff2', './fonts/bricolage.woff2'];
+const CACHE = 'dutch-lessons-v2';
+const FILES = ['./', './style.css', './lessons.js', './words.js', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './fonts/atkinson.woff2', './fonts/bricolage.woff2'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 // Only clear this app's old caches. The other apps on github.io share the same storage.
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('dutch-lessons-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
