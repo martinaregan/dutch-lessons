@@ -40,15 +40,16 @@ try:
         r = g.evaluate("()=>{const a=merge({'p:1':{v:8,t:5}},{'p:1':{v:9,t:7},'p:2':{v:8,t:1},junk:{t:1}});return a['p:1'].v===9&&!!a['p:2']&&!a.junk}"); print('merge:', r)
         print('errors:', errs or 'none')
         miss = g.evaluate("[...ITEMS.map(i=>i.nl),...SIGNS.flat().map(x=>x[0]),...WEEKS.flatMap(w=>w.role.turns.flatMap(t=>[fill(t.a),fill(t.ex)]))].filter(t=>!CLIPS[clipKey(t)])"); print('phrases with no recording:', miss or 'none')
-        need = g.evaluate("[...new Set(Object.values(CLIPS)),...SIGNS.flat().map(x=>signSrc(x[0]))]"); print('missing files:', [f for f in need if not (root / f).exists()] or 'none')
+        need = g.evaluate("[...new Set(Object.values(CLIPS)),...SIGNS.flat().map(x=>signSrc(x[0]))]"); print('missing files:', [f for f in need if not (root / (f if f.startswith('signs') else 'voice/' + f)).exists() or (not f.startswith('signs') and not (root / 'audio' / f).exists())] or 'none')
         # ChatGPT prompt and recap
         c3 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, permissions=['clipboard-read', 'clipboard-write']); q = c3.new_page(); q.on('pageerror', lambda e: print('ERR', e)); q.on('console', lambda m: print('ERR', m.text) if m.type == 'error' else None)
         c3.route('https://chatgpt.com/**', lambda r: r.fulfill(body='ChatGPT')); q.add_init_script(MOCK); q.goto('http://localhost:8123/'); q.wait_for_timeout(500)
         out = pathlib.Path('/tmp/shots'); out.mkdir(exist_ok=True); q.screenshot(path=out / 'today.png')
+        u = []
         def go():
             with c3.expect_page() as np: q.click('#go')
-            np.value.close(); q.bring_to_front(); q.wait_for_timeout(100)
-        go(); clip = q.evaluate('navigator.clipboard.readText()'); print('copied matches preview:', clip.strip() == q.input_value('#promptText').strip()); q.screenshot(path=out / 'out.png')
+            u.append(np.value.url); np.value.close(); q.bring_to_front(); q.wait_for_timeout(100)
+        go(); clip = q.evaluate('navigator.clipboard.readText()'); print('copied matches preview:', clip.strip() == q.input_value('#promptText').strip(), '| link carries lesson:', __import__('urllib.parse').parse.parse_qs(u[0].split('?')[1])['q'][0].strip() == clip.strip()); q.screenshot(path=out / 'out.png')
         def recap(w, s, score='none', wrong='none', done='yes'):
             q.evaluate('t=>navigator.clipboard.writeText(t)', f'Sure!\n**DUTCH RECAP**\nWeek: {w}\nSession: {s}\nDone: {done}\nScore: {score}\nWrong: {wrong}\nEND')
             if not q.query_selector('#recapPaste'): q.click('#didIt')
@@ -66,7 +67,7 @@ try:
         q.evaluate("()=>{put('s:2-1',1);put('s:2-2',1);render()}"); q.click('#didIt'); q.click('[data-tick="Under 8"]'); print('under 8:', pos()); q.evaluate("()=>{put('s:2-1',1);put('s:2-2',1);render()}"); q.click('#didIt'); q.click('[data-tick="9"]'); print('nine:', pos())
         bad = q.evaluate("""()=>{const o=[];for(const w of WEEKS)for(const s of[1,2,3]){sel={w:w.n,s};const L=lessonFor(w.n,s),t=buildPrompt(w.n,s);if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+w.n+'-'+s);if(s===3&&L.length!==10)o.push('q '+w.n);if(s<3&&!L.length)o.push('empty '+w.n);
           for(const x of L)if(!t.includes(byId(x.id).nl))o.push('missing '+x.id);
-          const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nSession: '+s+'\\nDone: yes\\nScore: 5/10\\nWrong: '+L.map(x=>byId(x.id).nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==new Set(L.map(x=>x.id)).size)o.push('recap '+w.n+'-'+s)}sel=null;return o}"""); print('all 72 prompts:', bad or 'ok')
+          const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nSession: '+s+'\\nDone: yes\\nScore: 5/10\\nWrong: '+L.map(x=>byId(x.id).nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==new Set(L.map(x=>x.id)).size)o.push('recap '+w.n+'-'+s)}sel=null;return o}"""); print('all 72 prompts:', bad or 'ok', '| longest link', q.evaluate('Math.max(...WEEKS.flatMap(w=>[1,2,3].map(s=>askUrl(buildPrompt(w.n,s)).length)))'))
         # Flashcards, words, signs
         q.evaluate("()=>{put('g:kat',1);clips.length=0}"); q.click('#cardGo'); n = 0
         while q.is_hidden('#home') and n < 90:
@@ -78,6 +79,7 @@ try:
         q.click('[data-tab=words]'); q.fill('#find', 'cheese'); print('search:', q.inner_text('#found').replace('\n', ' ')); q.fill('#find', ''); q.click('[data-words="13"]'); q.wait_for_timeout(100); q.screenshot(path=out / 'words.png'); q.evaluate('clips.length=0'); q.click('#allWords'); q.wait_for_timeout(700); print('play all played:', q.evaluate('clips.length')); q.click('[data-words="0"]'); q.wait_for_timeout(100); print('difficult rows:', q.locator('#list .ph').count())
         q.click('[data-tab=signs]'); q.click('[data-set="0"]'); q.click('#signNext'); q.wait_for_timeout(100); print('sign:', q.inner_text('#signWord h1'), q.get_attribute('#film', 'data-src'))
         for x in ('today', 'words', 'signs', 'settings'): q.click(f'[data-tab={x}]'); assert not q.evaluate('document.documentElement.scrollWidth>innerWidth'), x
+        q.click('text=Voice and speed'); q.evaluate('clips.length=0'); q.click('[data-voice=m]'); m = q.evaluate('clips[0]'); q.click('[data-voice=f]'); print('voices:', m, q.evaluate('clips[1]')); q.screenshot(path=out / 'voice.png')
         # From the Home Screen there is no mic, so backup lessons must still work
         c5 = b.new_context(viewport={'width': 390, 'height': 844}); h = c5.new_page(); h.on('pageerror', lambda e: print('ERR', e)); h.add_init_script("Object.defineProperty(navigator,'standalone',{value:true});" + MOCK); h.goto('http://localhost:8123/'); h.wait_for_timeout(300)
         h.click('[data-tab=settings]'); print('home screen hides mic test:', h.is_hidden('#micBox')); h.click('text=Start a backup lesson'); h.click('#backup [data-run]'); n = 0

@@ -7,6 +7,6 @@ Sign films (`signs/`): NGT dataset in Global Signbank, https://signbank.cls.ru.n
 
 Glosses used: ETEN-A, DRINKEN-A, SLAPEN-A, POES-B, HUIS-B, HALLO-B, BEDANKEN-A, JA-A, NEE-D, SORRY-A, OUDER-B, VADER-A, ZUS, BRUS-A, VRIEND-A, KOFFIE-A, THEE, WATER-B, BROOD-A, MELK
 
-Dutch recordings (`audio/`): made with Piper and the nl_NL "pim" voice (CC0).
+Dutch recordings (`audio/`): made with Piper and the nl_NL "pim" voice (CC0). `voice/` is the same recordings converted to a female voice with Praat.
 
 Fonts: Atkinson Hyperlegible Next and Bricolage Grotesque, SIL Open Font License, see `fonts/`.

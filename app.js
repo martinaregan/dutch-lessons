@@ -123,17 +123,18 @@ const RATE = () => get('set:rate', 90) / 100;
 // Recordings, looked up without worrying about capitals or full stops
 const clipKey = t => t.toLowerCase().replace(/[.!?]+$/, '').trim();
 const CLIPS = {};
-for (const [t, f] of Object.entries(AUDIO)) if (!CLIPS[clipKey(t)]) CLIPS[clipKey(t)] = 'audio/' + f + '.mp3';
+for (const [t, f] of Object.entries(AUDIO)) if (!CLIPS[clipKey(t)]) CLIPS[clipKey(t)] = f + '.mp3';
+const clipFor = t => { const f = CLIPS[clipKey(t)]; return f && (get('set:voice', 'f') === 'm' ? 'audio/' : 'voice/') + f; }; // voice = female, audio = male
 const player = new Audio(), ready = {}; // one player for everything, because iPhones only let a player start by itself once a tap has used it
 player.preload = 'auto';
 let endClip = null;
 const session = t => { try { navigator.audioSession.type = t; } catch (e) {} }; // stops the mic leaving the sound quiet
-async function preload(list) { for (const t of list) { const c = CLIPS[clipKey(t)]; if (c && !ready[c]) try { const r = await fetch(c); if (r.ok) ready[c] = URL.createObjectURL(await r.blob()); } catch (e) { return; } } }
+async function preload(list) { for (const t of list) { const c = clipFor(t); if (c && !ready[c]) try { const r = await fetch(c); if (r.ok) ready[c] = URL.createObjectURL(await r.blob()); } catch (e) { return; } } }
 function hush() { if (synth) synth.cancel(); player.pause(); if (endClip) { const f = endClip; endClip = null; f(); } }
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 function unlock() { player.src = SILENCE; const p = player.play(); if (p) p.catch(() => {}); if (synth) synth.speak(new SpeechSynthesisUtterance(' ')); }
 function speak(text, lang, slow) {
-  const c = lang === 'nl' && CLIPS[clipKey(text)];
+  const c = lang === 'nl' && clipFor(text);
   if (!c) return phoneVoice(text, lang, slow);
   hush();
   return new Promise(res => {
@@ -466,6 +467,8 @@ function lessonFor(w, s) {
   draft = { sig, v };
   return v;
 }
+// The ?q= part matters: ChatGPT's app only takes over links that carry a question. Plain chatgpt.com opens the website
+const askUrl = t => 'https://chatgpt.com/?q=' + encodeURIComponent(t);
 const line = it => `${it.nl} = ${it.en} (say: ${it.say})`;
 function buildPrompt(w, s) {
   const W = week(w), L = lessonFor(w, s), pick = as => L.filter(q => q.as === as).map(q => byId(q.id));
@@ -646,21 +649,23 @@ function render() {
   }).join('');
   centre();
   const uniq = [...new Set(lessonFor(n, s).map(q => q.id))].map(byId), last = get('sc:' + n), out = lessonOut();
+  const prompt = buildPrompt(n, s);
   const kind = s === 3 ? 'Role play and 10 questions' : w.review ? 'Going back over things' : `${itemsOf(n).filter(i => i.ses === s).length} new phrases`;
   $('next').innerHTML = `${note ? `<div class="fb ${note.bad ? 'no' : 'ok'}" role="status">${note.html}</div>` : ''}<p>Week ${n}, session ${s} of 3</p>` + (out ? `<h1>How did it go?</h1>
     <p>In ChatGPT, end voice and type "recap". Copy what it sends back, then tap this.</p>
     <button class="go" id="recapPaste">Paste my recap</button>
     <div id="byHand" hidden><textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="Hold here and tap Paste"></textarea><div class="fb" id="recapOut" role="status"></div><button class="go" id="recapSave" hidden>Save it</button></div>
     ${s < 3 ? '<button class="btn wide" data-tick="1">I finished, but I have no recap</button>' : `<p class="lead">No recap? Tap your score out of 10.</p><div class="chips">${['Under 8', '8', '9', '10'].map(x => chip(`data-tick="${x}"`, x)).join('')}</div>`}
-    <a class="btn wide" id="go" href="https://chatgpt.com/" target="_blank" rel="noopener">Copy the lesson again</a>
+    <a class="btn wide" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Open the lesson again</a>
+    <a class="link pad" href="${esc(askUrl(prompt).replace('https', 'chatgpt'))}">It opened the website, not my app</a>
     <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${esc(w.topic)}</h1>
     <p>${kind}.${last !== undefined && !ST['p:' + n] ? ` Last score ${last} out of 10.` : ''}</p>
-    <a class="go" id="go" href="https://chatgpt.com/" target="_blank" rel="noopener">Start today's lesson</a>
-    <ol class="how"><li>Tap that. It copies your lesson and opens ChatGPT.</li><li>Paste it, send it, then tap ChatGPT's voice button. ChatGPT teaches you out loud.</li><li>Come back here when you're done.</li></ol>
+    <a class="go" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Start today's lesson</a>
+    <ol class="how"><li>Tap that. ChatGPT opens with your lesson.</li><li>Send it if it hasn't sent itself, then tap ChatGPT's voice button. ChatGPT teaches you out loud.</li><li>Come back here when you're done.</li></ol>
     <button class="link" id="didIt">I've already done this one</button>`)
     + (sel ? '<button class="link" data-pick="0">Back to my next session</button>' : '');
   $('todayList').innerHTML = uniq.map(row).join('');
-  $('promptText').value = buildPrompt(n, s);
+  $('promptText').value = prompt;
   $('cardMsg').textContent = get('f:day') === today() ? 'Done today. You can do another round if you like.' : 'Ten quick ones, difficult words first.';
   // Words: one flat list, one tap to change week
   const hard = hardOnes(), v = wordView === null ? cur : wordView, x = v && week(v), k = v === 0 ? hard : pool(v);
@@ -718,7 +723,7 @@ function renderSettings() {
   $('about').innerHTML = `<p class="mute">Used in phrases like "ik heet ..." so you practise your own answers.</p><label class="field">Name<input id="fName" maxlength="30" autocomplete="off" value="${esc(myName())}"></label><label class="field">Age<input id="fAge" type="number" inputmode="numeric" min="1" max="99" value="${ST['set:age'] ? myAge() : ''}"></label>`;
   $('fName').onchange = e => { const v = e.target.value.trim(); if (v) { put('set:name', v); render(); } };
   $('fAge').onchange = e => { const v = Math.round(+e.target.value); if (v > 0 && v < 100) { put('set:age', v); render(); } };
-  $('speed').innerHTML = `<label>Normal Dutch speed<input type="range" id="fRate" min="60" max="110" step="5" value="${get('set:rate', 90)}"></label><button class="btn" id="tryRate">Hear it</button>`;
+  $('speed').innerHTML = `<div class="chips">${chip('data-voice="f"', 'Female', get('set:voice', 'f') === 'f')}${chip('data-voice="m"', 'Male', get('set:voice', 'f') === 'm')}</div><label>Normal Dutch speed<input type="range" id="fRate" min="60" max="110" step="5" value="${get('set:rate', 90)}"></label><button class="btn" id="tryRate">Hear it</button>`;
   $('fRate').onchange = e => put('set:rate', +e.target.value);
   $('tryRate').onclick = () => speak('Ik spreek een beetje Nederlands', 'nl');
 }
@@ -732,7 +737,7 @@ document.addEventListener('click', e => {
   const go = e.target.closest('#go');
   if (go) {
     const { w, s } = chosen(), L = lessonFor(w, s), t = buildPrompt(w, s);
-    if (copyText(t)) { put(`q:${w}-${s}`, L); note = { html: '<p>Lesson copied. Paste it into ChatGPT, send it, then tap the voice button.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
+    if (copyText(t)) { put(`q:${w}-${s}`, L); note = { html: '<p>If the lesson isn\'t in ChatGPT already, just paste it. It\'s copied for you.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
     else { e.preventDefault(); tab('settings'); $('promptBox').open = true; $('promptText').select(); $('promptBox').scrollIntoView(); }
     return;
   }
@@ -750,6 +755,7 @@ document.addEventListener('click', e => {
     if (isHard(it)) { put('h:' + it.id, 0); if (o) put('i:' + it.id, 1, { r: o.r || 0, w: o.w || 0, c: 2 }); } else put('h:' + it.id, 1);
     render();
   }
+  else if (d.voice) { put('set:voice', d.voice); renderSettings(); speak('Goedemorgen', 'nl'); render(); }
   else if (d.words) { run1++; hush(); wordView = +d.words; const x = $('chips').scrollLeft; render(); $('chips').scrollLeft = x; }
   else if (d.set) { signSet = +d.set; signAt = 0; render(); $('film').play().catch(() => {}); }
   else if (d.at) { signAt = +d.at; render(); $('film').play().catch(() => {}); }
