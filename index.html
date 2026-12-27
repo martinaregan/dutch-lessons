@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dutch lessons</title>
 <meta name="theme-color" content="#16324a">
-<meta name="description" content="Slow Dutch for a total beginner, taught out loud with ChatGPT.">
+<meta name="description" content="Slow Dutch for a total beginner, in short lessons with two cats watching.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -15,22 +15,19 @@
 <main id="home">
   <div id="p-today">
     <header class="canal">
-      <p class="top"><b>Dutch lessons</b><span id="count"></span></p>
-      <div class="row" id="houses" tabindex="0" aria-label="Weeks 1 to 24"></div>
+      <p class="stats" id="stats"></p>
+      <div class="scene" id="scene"></div>
     </header>
     <div class="page">
       <section class="next" id="next"></section>
-      <h2>Today's phrases</h2>
-      <p class="mute">Tap one to hear it. Star the hard ones.</p>
-      <div id="todayList"></div>
-      <button class="btn wide" id="allToday">Play them all</button>
-      <h2>Daily flashcards</h2>
-      <p class="mute" id="cardMsg"></p>
-      <button class="btn wide" id="cardGo">Start flashcards</button>
+      <div id="path"></div>
     </div>
   </div>
   <div id="p-words" class="page" hidden>
     <h1>Words</h1>
+    <button class="go" data-mix="1">Practise my difficult words</button>
+    <button class="btn wide" id="cardGo">Flashcards</button>
+    <p class="mute small" id="cardMsg" style="margin:8px 0 18px"></p>
     <input id="find" type="search" autocomplete="off" placeholder="Search Dutch or English" aria-label="Search Dutch or English">
     <div id="found"></div>
     <div id="browse">
@@ -54,18 +51,27 @@
   </div>
   <div id="p-settings" class="page" hidden>
     <h1>Settings</h1>
+    <details><summary>Daily goal</summary><div class="in" id="goalBox"></div></details>
     <details><summary>About me</summary><div class="in" id="about"></div></details>
     <details id="saveBox"><summary>Saving to GitHub</summary><div class="in"><div id="gh"></div><p id="syncMsg" role="status"></p></div></details>
     <details><summary>Voice and speed</summary><div class="in" id="speed"></div></details>
     <details id="promptBox"><summary>See the ChatGPT prompt</summary><div class="in"><textarea id="promptText" readonly rows="12" aria-label="The prompt for ChatGPT"></textarea></div></details>
-    <h2>Backup voice lessons</h2>
-    <p class="mute">For when ChatGPT isn't working. The app does the talking itself.</p>
-    <details><summary>Start a backup lesson</summary><div class="in" id="backup"></div></details>
+    <label class="switch"><input type="checkbox" id="fx"><span class="track"></span><span><b>Sound effects</b><small>The dings. The Dutch voice stays on either way.</small></span></label>
+    <h2>Voice-only lessons</h2>
+    <p class="mute">Everything out loud, no tapping on answers. Good when your hands are busy.</p>
+    <details><summary>Start a voice-only lesson</summary><div class="in" id="backup"></div></details>
     <details id="micBox"><summary>Check my mic</summary><div class="in" id="mic"></div></details>
     <label class="switch"><input type="checkbox" id="hands"><span class="track"></span><span><b>Hands-free</b><small>It listens and moves on by itself. Keep the screen on.</small></span></label>
   </div>
   <nav class="tabs" aria-label="Pages"><button data-tab="today" aria-current="page">Today</button><button data-tab="words">Words</button><button data-tab="signs">Signs</button><button data-tab="settings">Settings</button></nav>
 </main>
+
+<main id="play" hidden>
+  <div class="pbar"><button data-p="x" aria-label="Stop this lesson"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button><div class="prog"><i id="pp"></i></div></div>
+  <div class="pstage" id="ps"></div>
+  <div class="pfoot" id="pf" role="status"></div>
+</main>
+<dialog id="sheet"></dialog>
 
 <main id="lesson" hidden>
   <div class="bar"><button id="quit" aria-label="Stop this session">Stop</button><div class="prog"><i id="prog"></i></div><span id="step"></span></div>
@@ -86,6 +92,8 @@
 <script src="lessons.js"></script>
 <script src="words.js"></script>
 <script src="audio.js"></script>
+<script src="cats.js"></script>
+<script src="play.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

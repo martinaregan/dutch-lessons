@@ -1,15 +1,17 @@
 # Dutch lessons
 
-Slow spoken Dutch for a total beginner. 24 weeks, three short sessions a week, no more than 5 new phrases a session. ChatGPT Voice does the teaching and this app keeps track.
+Slow Dutch for a total beginner. 24 weeks, a few minutes at a time, with two cats watching.
 
-1. "Start today's lesson" opens ChatGPT with that session's phrases and my difficult words
-2. Send it, tap the voice button and do the lesson
-3. End voice, type "recap", copy the reply and tap "Paste my recap" in the app. It ticks off the session, saves the score and brings back anything I got wrong. 8 out of 10 in session 3 moves on a week
+Home is a canal you work your way down. Each week has 2 to 4 short lessons, a practice round with a role play, a 10 question test (8 to pass) and a speaking stop.
 
-There's also a word list with pronunciation, a daily flashcard round, five NGT signs a week and backup voice lessons in Settings. The Dutch recordings and sign films are in the repo, see CREDITS.md.
+- **Lessons:** tap what you hear, match pairs, build sentences, fill in missing words, say it out loud, and a sign in NGT. Anything you get wrong comes back at the end.
+- **Speaking stop:** opens ChatGPT with that week's phrases and role play. Paste its recap back in and the phrases you struggled with come back in your lessons. You can skip it.
+- **XP, streak and daily goal:** one lesson a day keeps the streak.
+
+Words has every phrase with a recording, practice for difficult words and flashcards. Signs has five NGT signs a week. The Dutch recordings and sign films are in the repo, see CREDITS.md.
 
 Open it at https://martinaregan.github.io/dutch-lessons/
 
 Progress is saved on the device, and in the private life-hub-data repo as dutch-lessons.json if GitHub is connected.
 
-`lessons.js` has the Dutch, `words.js` has the pronunciation and signs, `audio.js` lists the recordings, `app.js` runs everything. `python3 tests/run.py` checks it all with a pretend voice and mic.
+`lessons.js` has the Dutch, `words.js` has the pronunciation and signs, `audio.js` lists the recordings, `cats.js` draws Albert and Milly, `play.js` runs the lessons and the path, `app.js` does everything else. `python3 tests/run.py` plays every stop in all 24 weeks.

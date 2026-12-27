@@ -7,15 +7,16 @@ const PASS = 8, QUIZ = 10;
 
 /* ---------- Progress ----------
    Every value is stored with the time it changed (t), so two devices can be merged by keeping the newest.
-   s:1-2 = week 1 session 2, p:1 = week 1 passed, sc:1 = last score, q:1-3 = phrases in the prompt that was copied,
-   i:hallo = how a phrase is going, h:hallo = marked difficult by hand, g:kat = sign learnt, f:day = last flashcard day */
+   s:1-2 = week 1 session 2, p:1 = week 1 passed, sc:1 = last score, q:1-3 = phrases in the ChatGPT prompt that was copied,
+   i:hallo = how a phrase is going, h:hallo = marked difficult by hand, g:kat = sign learnt, f:day = last flashcard day.
+   l:, t: and x: are explained in play.js */
 const KEY = 'dutchLessons';
 const LG = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const LS = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
 function clean(d) {
   const o = {};
   if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) {
-    if (/^(s:\d+-[123]|p:\d+|sc:\d+|q:\d+-[123]|[ihg]:.{1,80}|f:day|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
+    if (/^(s:\d+-[123]|p:\d+|sc:\d+|q:\d+-[123]|l:\d+-[\dp]|t:\d+|x:\d{4}-\d\d-\d\d|[ihg]:.{1,80}|f:day|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
   }
   return o;
 }
@@ -380,7 +381,7 @@ async function run(n, s) {
       $('prog').style.width = (i / P.length * 100) + '%'; $('step').textContent = `${i + 1}/${P.length}`;
       if (p.result) {
         passed = score >= PASS; put('sc:' + n, score);
-        if (passed) { put('s:' + n + '-3', 1); put('p:' + n, score); } // saved now, so stopping during the role play loses nothing
+        if (passed) { put('s:' + n + '-3', 1); put('p:' + n, score); if (get('t:' + n) === undefined) put('t:' + n, 0); } // saved now, so stopping during the role play loses nothing
         await results(n, score, passed, missed);
         if (!passed) break;
         continue;
@@ -390,7 +391,7 @@ async function run(n, s) {
       if (p.score) { if (r === 'ok') score++; else if (!missed.includes(p.it)) missed.push(p.it); }
     }
     if (s < 3) put(`s:${n}-${s}`, 1);
-    else if (!passed && !ST['p:' + n]) [1, 2].forEach(x => put(`s:${n}-${x}`, 0));
+    if (s < 3 || passed) addXP(XP.lesson);
     $('prog').style.width = '100%';
     if (s < 3 || passed) await info({ kick: 'Done', sub: s < 3 ? `Session ${s} finished.` : n < 24 ? `Week ${n} finished. The lights are on.` : 'That\'s all 24 weeks. Goed gedaan!', tip: s < 3 ? 'Use one of these on somebody today if you can.' : n < 24 ? `Next up: ${week(n + 1).topic}.` : 'Go and find someone to talk to.', btn: 'Back home' }, s < 3 ? 'Done. That\'s the session finished.' : 'Done. That\'s the week finished.');
   } catch (e) { if (e !== QUIT) { console.error(e); window.lastError = e; } }
@@ -405,10 +406,10 @@ function closeLesson() {
   sel = null; note = null; render(); if (GH) pushSync();
 }
 async function results(n, score, passed, missed) {
-  card({ kick: `${score} out of ${QUIZ}`, sub: passed ? 'You passed the week.' : 'Do this week once more.', tip: passed ? (missed.length ? 'These ones still need work:' : 'Not one wrong.') : `You need ${PASS}. Repeating a week is normal, that's the point of going slowly.` });
+  card({ kick: `${score} out of ${QUIZ}`, sub: passed ? 'You passed the week.' : 'Not this time.', tip: passed ? (missed.length ? 'These ones still need work:' : 'Not one wrong.') : `You need ${PASS}. Do a practice round, then try again.` });
   if (missed.length) $('opts').innerHTML = missed.map((it, i) => `<button data-a="c${i}"><b lang="nl">${esc(it.nl)}</b><br>${esc(it.en)}</button>`).join('');
   buttons(['next', passed ? 'On to the role play' : 'Back home'], []);
-  let act = await sayAll([[`${score} out of ten. ${passed ? 'You passed.' : 'Do this week once more.'}`, 'en']]);
+  let act = await sayAll([[`${score} out of ten. ${passed ? 'You passed.' : 'Try again after some practice.'}`, 'en']]);
   for (;;) {
     if (!act && hands()) { const r = await either(sleep(1500)); act = r.act || 'next'; }
     act = act || await waitAct();
@@ -420,10 +421,10 @@ async function results(n, score, passed, missed) {
 /* ---------- Home ---------- */
 function current() {
   const from = get('set:start', 1);
-  for (let n = from; n <= 24; n++) if (!ST['p:' + n]) return n;
+  for (let n = from; n <= 24; n++) if (!passed(n)) return n;
   return 24;
 }
-const sesDone = (n, s) => (s === 3 ? !!ST['p:' + n] : !!get(`s:${n}-${s}`, 0));
+const sesDone = (n, s) => (s === 3 ? passed(n) : !!get(`s:${n}-${s}`, 0));
 const nextSes = n => (!sesDone(n, 1) ? 1 : !sesDone(n, 2) ? 2 : 3);
 const BRICK = ['#8e3b2f', '#5d3a34', '#a65b3a', '#6f4a45', '#3f4c55', '#b07a4c', '#7a2f33'];
 function house(n, lit) {
@@ -439,83 +440,58 @@ function house(n, lit) {
   for (let r = rows - 1; r >= 0; r--) for (let i = 0; i < 2; i++, k++) w += `<rect class="w ${k < lit ? 'lit' : ''}" x="${i ? 30 : 11}" y="${(y + 8 + r * gap).toFixed(1)}" width="11" height="${Math.min(17, gap - 6).toFixed(1)}" stroke="#f3ede0" stroke-width="1.500"/>`;
   return `<svg viewBox="0 0 52 150" aria-hidden="true"><path d="${roof}" fill="${c}" stroke="#f3ede0" stroke-opacity=".55" stroke-width="1.200"/>${w}<rect x="20" y="124" width="12" height="26" fill="#12222d" stroke="#f3ede0" stroke-width="1.200"/></svg>`;
 }
-/* ---------- The ChatGPT lesson ---------- */
+/* ---------- The speaking stop with ChatGPT ---------- */
 const DAY = 864e5, byId = id => ITEMS.find(i => i.id === id);
-let sel = null; // the session on screen, when she picks a different one from the next in line
-const chosen = () => sel || { w: current(), s: nextSes(current()) };
+let sel = null; // a speaking stop she tapped on the path, when it isn't the next thing to do
 let draft = null;
-// Which phrases go in the prompt. Kept for a day once copied, so the recap is matched to the right questions.
-function lessonFor(w, s) {
-  const k = `q:${w}-${s}`, st = ST[k];
-  if (st && Date.now() - st.t < DAY && Array.isArray(st.v) && st.v.length && st.v.every(q => q && byId(q.id))) return st.v;
-  const sig = k + hardOnes().map(i => i.id) + myName() + myAge();
+const talkWeek = () => { if (sel) return sel.w; const s = nextStop(); return s && s.kind === 'talk' ? s.w : null; };
+// Which phrases go in the prompt. Kept for a day once copied, so the recap is matched to the right ones
+function talkItems(w) {
+  const st = ST[`q:${w}-3`];
+  if (st && Date.now() - st.t < DAY && Array.isArray(st.v) && st.v.length && st.v.every(q => q && byId(q.id))) return st.v.map(q => byId(q.id));
+  const hard = hardOnes().slice(0, 5), sig = [w, ...hard.map(i => i.id), myName(), myAge()].join();
   if (draft && draft.sig === sig) return draft.v;
-  let v; const W = week(w), has = new Set(), add = (list, as) => list.filter(i => !has.has(i.id)).map(i => { has.add(i.id); return { id: i.id, as }; });
-  if (s === 3) {
-    const qs = quizItems(w), seen = new Set();
-    v = qs.map(i => { const twice = seen.has(i.id); seen.add(i.id); return { id: i.id, as: i.hear !== twice ? 'hear' : 'say' }; });
-  } else if (W.review) {
-    const other = (get(`q:${w}-${3 - s}`, []) || []).map(q => q.id);
-    const p = W.reviewAll ? ITEMS : pool(w), fresh = p.filter(i => !other.includes(i.id));
-    v = add(weakest(fresh, 10), 'back');
-  } else {
-    v = add(itemsOf(w).filter(i => i.ses === s), 'new');
-    const inUse = new Set(itemsOf(w).map(i => i.id));
-    v.push(...add(hardOnes().filter(i => !inUse.has(i.id) || i.ses < s).slice(0, 5), 'hard'));
-    if (s === 2) v.push(...add(itemsOf(w).filter(i => i.ses === 1), 'back'));
-  }
-  draft = { sig, v };
-  return v;
+  const mine = week(w).reviewAll ? ITEMS : pool(w), v = [...new Set([...hard, ...(mine.length > 14 ? weakest(mine, 14) : mine)])];
+  draft = { sig, v }; return v;
 }
 // The ?q= part matters: ChatGPT's app only takes over links that carry a question. Plain chatgpt.com opens the website
 const askUrl = t => 'https://chatgpt.com/?q=' + encodeURIComponent(t);
 const line = it => `${it.nl} = ${it.en} (say: ${it.say})`;
-function buildPrompt(w, s) {
-  const W = week(w), L = lessonFor(w, s), pick = as => L.filter(q => q.as === as).map(q => byId(q.id));
-  const list = a => a.map((it, i) => `${i + 1}. ${line(it)}`).join('\n');
-  const out = [`You are my Dutch teacher. This is a short voice lesson: week ${w}, session ${s}, "${W.topic}".`,
+function buildPrompt(w) {
+  const W = week(w), R = W.role, L = talkItems(w), hard = L.filter(isHard);
+  return [`You are my Dutch teacher. This is a short speaking session at the end of week ${w}, "${W.topic}". I've already learnt the phrases below in an app, so this is for saying them out loud and using them.`,
     `RULES
 - Speak Netherlands Dutch, the way people do in Amsterdam. Never Flemish.
 - Speak slowly the whole way through. Say each Dutch phrase very slowly first, then at a normal easy pace.
 - I'm a complete beginner. Talk to me in English and only use the Dutch written below.
-- Only teach what's listed. Don't add words, phrases or grammar, even if I seem to be doing well.
+- Don't add words, phrases or grammar, even if I seem to be doing well.
 - Do one thing at a time, then stop and wait for me to answer.
 - If I get something wrong, tell me the right version, let me try once more, then move on.
 - Be honest about my pronunciation. If you couldn't make out what I said, ask me to say it again.
-- In the pronunciation notes, kh is the ch in loch, ey is between "may" and "my", uy is "ow" with the lips pushed forward, eu is "ay" with rounded lips, ew is "ee" with rounded lips, aa is a long "ah" and capitals are stressed. Use real Dutch sounds, don't read the notes out.`];
-  if (s === 3) {
-    const R = W.role;
-    out.push(`PART 1: SHORT ROLE PLAY
-Scene: ${R.title}. You play: ${R.who}. Say your line in slow Dutch, then wait for my answer. If I'm stuck, tell me in English what to say. This part isn't scored.
-${R.turns.map((t, i) => `${i + 1}. You say: ${fill(t.a)} (${t.en}) I should: ${t.go} Good answer: ${fill(t.ex)}`).join('\n')}`);
-    out.push(`PART 2: 10 QUESTIONS
-Ask exactly these, in this order, one at a time. Don't give me the answer first. One point only if I get it right first time without help. If I get it wrong, tell me the answer, have me say it once, and move on. A strong accent is fine if a Dutch person would understand me. Keep count.
-${L.map((q, i) => { const it = byId(q.id); return q.as === 'hear' ? `${i + 1}. Say "${it.nl}" and ask me what it means. Answer: ${it.en}` : `${i + 1}. Ask me how to say "${it.en}" in Dutch. Answer: ${it.nl} (say: ${it.say})`; }).join('\n')}`);
-  } else {
-    const fresh = pick('new'), hard = pick('hard'), back = pick('back');
-    if (fresh.length) out.push(`NEW TODAY\n${list(fresh)}`);
-    out.push(W.review ? `REVIEW, NOTHING NEW TODAY\n${list(back)}` : `MY DIFFICULT WORDS\n${hard.length ? list(hard) : 'None yet.'}`);
-    if (!W.review && back.length) out.push(`FROM SESSION 1, FOR PRACTICE ONLY\n${list(back)}`);
-    out.push(`HOW TO RUN IT\n${(W.review ? ['Go through the list. For each one, ask me how to say it in Dutch, then have me say it again after you.', 'Then mix them up and ask me what they mean, or how to say them.']
-      : [...(hard.length ? ['Start with my difficult words. Ask me each one, then practise it with me.'] : []), 'Teach the new ones one by one. Say it, give me the English, and have me repeat it twice.', s === 2 ? 'Then ask me easy questions I can answer with today\'s phrases and the ones from session 1.' : 'Then mix up the new ones and test me on each, both ways.'])
-      .concat('Finish after about 10 to 15 minutes.').map((t, i) => `${i + 1}. ${t}`).join('\n')}`);
-  }
-  out.push(`RECAP
+- In the pronunciation notes, kh is the ch in loch, ey is between "may" and "my", uy is "ow" with the lips pushed forward, eu is "ay" with rounded lips, ew is "ee" with rounded lips, aa is a long "ah" and capitals are stressed. Use real Dutch sounds, don't read the notes out.`,
+    `PHRASES I KNOW\n${L.map((it, i) => `${i + 1}. ${line(it)}`).join('\n')}`,
+    ...(hard.length ? [`THE ONES I FIND HARD\n${hard.map(i => i.nl).join('; ')}`] : []),
+    `ROLE PLAY
+Scene: ${R.title}. You play: ${R.who}. Say your line in slow Dutch, then wait for my answer. If I'm stuck, tell me in English what to say.
+${R.turns.map((t, i) => `${i + 1}. You say: ${fill(t.a)} (${fill(t.en)}) I should: ${t.go} Good answer: ${fill(t.ex)}`).join('\n')}`,
+    `HOW TO RUN IT
+1. Warm up: pick six of the phrases${hard.length ? ', hard ones first' : ''}. Ask me how to say each one in Dutch and work on how I pronounce it.
+2. Do the role play once and help me through it.
+3. Do the same role play again without helping, unless I'm properly stuck.
+4. Finish with a short chat using only the phrases above. Stop after about 10 minutes in total.`,
+    `RECAP
 When we've finished, tell me to end voice and type "recap". When I type it, reply with only this, as plain text, in exactly this format:
 
 DUTCH RECAP
 Week: ${w}
-Session: ${s}
 Done: yes
-Score: ${s === 3 ? 'X/10' : 'none'}
 Wrong: phrase; phrase
 END
 
 - Done is "no" if we stopped before the end.
-${s === 3 ? '- Score is how many of the 10 questions I got right.\n' : ''}- Wrong lists every ${s === 3 ? 'question I missed' : 'phrase I struggled with'}, using the Dutch exactly as written above, separated by semicolons. If there were none, write "Wrong: none".
-- Be strict and truthful. Don't round up.`);
-  out.push('Reply to this message with only: "Ready. Tap the voice button." Then start the lesson as soon as I speak.');
-  return out.join('\n\n');
+- Wrong lists every phrase I struggled with, using the Dutch exactly as written above, separated by semicolons. If there were none, write "Wrong: none".
+- Be strict and truthful.`,
+    'Reply to this message with only: "Ready. Tap the voice button." Then start as soon as I speak.'].join('\n\n');
 }
 // Has to finish inside the tap, because ChatGPT opens straight after
 function copyText(t) {
@@ -536,10 +512,8 @@ function findItem(t) {
 }
 function readRecap(text) {
   const t = text.replace(/[*_`#>]/g, '').replace(/\r/g, ''), f = n => { const m = t.match(new RegExp('^[ \\t-]*' + n + '[ \\t]*:[ \\t]*(.*)$', 'im')); return m && m[1].trim(); };
-  const w = parseInt(f('Week'), 10), s = parseInt(f('Session'), 10);
-  if (!(w >= 1 && w <= 24) || !(s >= 1 && s <= 3)) return { error: 'I can\'t find a week and session in that. Paste the whole recap, starting at "DUTCH RECAP".' };
-  const done = !/^n/i.test(f('Done') || 'yes'), sm = (f('Score') || '').match(/(\d+)\s*(?:\/|out of)\s*10/i) || (f('Score') || '').match(/^(\d+)$/), score = sm ? +sm[1] : null;
-  if (s === 3 && done && (score === null || score > 10)) return { error: 'There\'s no score out of 10 in that recap. Ask ChatGPT for it again.' };
+  const w = parseInt(f('Week'), 10);
+  if (!(w >= 1 && w <= 24)) return { error: 'I can\'t find a week in that. Paste the whole recap, starting at "DUTCH RECAP".' };
   // Wrong can be on one line or a list underneath
   const m = t.match(/^[ \t-]*Wrong[ \t]*:([\s\S]*?)(?=^[ \t]*END\b|^[ \t-]*(?:Week|Session|Done|Score)[ \t]*:|(?![\s\S]))/im);
   if (!m) return { error: 'The "Wrong" line is missing. Ask ChatGPT for the recap again.' };
@@ -548,41 +522,30 @@ function readRecap(text) {
     const it = findItem(part), bits = it ? [part] : part.split(',').map(x => x.trim()).filter(Boolean);
     for (const b of bits) { const x = findItem(b); if (x) { if (!wrong.includes(x)) wrong.push(x); } else lost.push(b); }
   }
-  return { w, s, done, score: s === 3 ? score : null, wrong, lost };
+  return { w, done: !/^n/i.test(f('Done') || 'yes'), wrong, lost };
 }
 function describe(r) {
-  const o = [`<b>Week ${r.w}, session ${r.s}${r.score !== null ? `: ${r.score} out of 10` : ''}</b>`];
-  if (!r.done) o.push('Not finished, so it won\'t be ticked off. The wrong ones still get saved.');
-  else if (r.s === 3) o.push(r.score >= PASS ? (r.w < 24 ? `That's a pass. Week ${r.w + 1} is next.` : 'That\'s a pass, and the last one.') : ST['p:' + r.w] ? 'You\'d already passed this week, so you keep your place.' : `You need ${PASS}, so you'll do week ${r.w} again.`);
-  o.push(r.wrong.length ? 'To bring back: ' + r.wrong.map(i => esc(i.nl)).join('; ') : 'Nothing wrong.');
+  const o = [`<b>Week ${r.w} speaking${r.done ? ' done' : ''}</b>`];
+  if (!r.done) o.push('You stopped early, so it isn\'t ticked off. The hard ones still get saved.');
+  o.push(r.wrong.length ? 'These will come back in your lessons: ' + r.wrong.map(i => esc(i.nl)).join('; ') : 'Nothing to bring back.');
   if (r.lost.length) o.push('Not in your lessons, so skipped: ' + r.lost.map(esc).join('; '));
-  if (r.score !== null && r.score + r.wrong.length + r.lost.length > 10) o.push('The score and the wrong list don\'t add up. Check it with ChatGPT before you save.');
   return o.map(x => `<p>${x}</p>`).join('');
 }
+function talkDone(w) { put('t:' + w, 1); addXP(XP.talk); }
 function saveRecap(text) {
   const r = readRecap(text); if (r.error) return r.error;
-  const k = `q:${r.w}-${r.s}`, asked = [...new Set((get(k, []) || []).map(q => q && q.id))].map(byId).filter(Boolean);
+  const k = `q:${r.w}-3`, asked = [...new Set((get(k, []) || []).map(q => q && q.id))].map(byId).filter(Boolean);
   if (!asked.length && LG(KEY + '-last') === text.trim()) return 'You\'ve already saved this one.';
-  const bad = new Set(r.wrong.map(i => i.id));
-  // Everything asked and not on the wrong list counts as right
-  if (r.done) (asked.length || r.s === 3 ? asked : itemsOf(r.w).filter(i => i.ses === r.s)).forEach(i => { if (!bad.has(i.id)) record(i, true); });
   r.wrong.forEach(i => record(i, false));
-  if (r.done) {
-    if (r.s < 3) put(`s:${r.w}-${r.s}`, 1);
-    else {
-      put('sc:' + r.w, r.score);
-      if (r.score >= PASS) { put(`s:${r.w}-3`, 1); put('p:' + r.w, r.score); }
-      else if (!ST['p:' + r.w]) [1, 2].forEach(x => put(`s:${r.w}-${x}`, 0));
-    }
-  }
+  if (r.done) talkDone(r.w);
   put(k, []); LS(KEY + '-last', text.trim()); sel = null; draft = null; backOpen = false;
   return null;
 }
 
 /* ---------- Flashcards ---------- */
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const today = () => ymd(new Date());
 function deck() {
-  let met = ITEMS.filter(i => ST['i:' + i.id] || get('h:' + i.id) || get(`s:${i.week}-${i.ses}`) || ST['p:' + i.week]);
+  let met = ITEMS.filter(i => ST['i:' + i.id] || get('h:' + i.id) || get(`s:${i.week}-${i.ses}`) || passed(i.week));
   if (!met.length) met = itemsOf(current()).filter(i => i.ses === 1);
   const hard = hardOnes().slice(0, 5), rest = shuffle(met.filter(i => !hard.includes(i))).sort((x, y) => ((ST['i:' + x.id] || {}).t || 0) - ((ST['i:' + y.id] || {}).t || 0));
   const signs = shuffle(SIGNS.flat().filter(g => get('g:' + g[0]))).slice(0, 2);
@@ -616,7 +579,7 @@ async function cards() {
       const ok = await flash(D[i]); if (D[i].it) { record(D[i].it, ok); if (ok) got++; else redo.push(D[i]); }
     }
     for (const c of redo) await flash(c, true);
-    put('f:day', today()); $('prog').style.width = '100%';
+    put('f:day', today()); addXP(XP.cards); $('prog').style.width = '100%';
     const n = D.filter(c => c.it).length;
     card({ kick: 'Done for today', sub: `${got} out of ${n} first time.`, tip: redo.length ? 'The ones you missed are in your difficult words.' : 'Nothing to bring back.' });
     buttons(['next', 'Back home'], []); await waitAct();
@@ -629,10 +592,9 @@ const TABS = ['today', 'words', 'signs', 'settings'];
 function tab(t, keep) {
   TABS.forEach(x => { $('p-' + x).hidden = x !== t; const b = document.querySelector(`[data-tab="${x}"]`); if (x === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (!keep) window.scrollTo(0, 0);
-  if (t === 'today') centre(); if (t === 'words') toChip('chips');
+  if (t === 'words') toChip('chips');
   const f = $('film'); if (t === 'signs') { const p = f.play(); if (p) p.catch(() => {}); } else f.pause();
 }
-const centre = () => requestAnimationFrame(() => { $('houses').scrollLeft = Math.max(0, (current() - 1) * 52 - $('houses').clientWidth / 2 + 46); });
 const STAR = '<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/></svg>';
 const row = it => `<div class="ph"><button class="say" data-say="${ITEMS.indexOf(it)}" aria-label="Hear ${esc(it.nl)}, ${esc(it.en)}">${EAR}<span><b lang="nl">${esc(it.nl)}</b><small>${esc(it.en)}</small><small class="pr">${esc(it.say)}</small></span></button><button class="star" data-star="${ITEMS.indexOf(it)}" aria-pressed="${isHard(it)}" aria-label="${isHard(it) ? 'Take off' : 'Add to'} difficult words: ${esc(it.nl)}">${STAR}</button></div>`;
 const slug = t => t.replace(/ /g, '-'), signSrc = t => 'signs/' + slug(t) + '.mp4';
@@ -640,41 +602,57 @@ const slug = t => t.replace(/ /g, '-'), signSrc = t => 'signs/' + slug(t) + '.mp
 const FRONT_ONLY = ['ja', 'nee', 'zus'], duo = t => !FRONT_ONLY.includes(t);
 const chip = (attr, text, on, extra) => `<button class="chip ${extra || ''}" ${attr} aria-pressed="${!!on}">${esc(text)}</button>`;
 let wordView = null, signSet = null, signAt = 0, backOpen = false, note = null;
-// A lesson is "out" once its prompt has been copied and no recap has come back
-const lessonOut = () => { const { w, s } = chosen(), st = ST[`q:${w}-${s}`]; return backOpen || !!(st && Array.isArray(st.v) && st.v.length && Date.now() - st.t < DAY); };
+// A speaking stop is "out" once its prompt has been copied and nobody has said how it went
+const talkOut = w => { const st = ST[`q:${w}-3`]; return backOpen || !!(st && Array.isArray(st.v) && st.v.length && Date.now() - st.t < DAY); };
+function catSays(s) {
+  const xp = xpOn(new Date()), n = streak();
+  if (xp >= goal()) return ['albert', 'happy', oneOf(['Goal done. I also have a goal. It\'s dinner.', 'That\'s today sorted. Sit down so I can sit on you.', 'Done for today. More if you like. I\'ll be asleep.'])];
+  if (s && s.kind === 'talk') return ['milly', 'happy', 'Out loud this time. You\'ll be grand.'];
+  if (s && s.kind === 'test') return ['albert', 'judge', 'I\'ll be watching this one.'];
+  if (!everPlayed()) return ['milly', 'happy', 'Hoi! It\'s a few taps and a few minutes. Off we go.'];
+  if (!n) return ['albert', 'judge', 'Oh. You\'re back.'];
+  if (!xp) return ['milly', 'sit', `${n} ${n === 1 ? 'day' : 'days'} so far. One lesson keeps it going.`];
+  return ['milly', 'happy', 'Nearly at today\'s goal. One more?'];
+}
+const FLAME = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 1.500-4.500 2.500-6 .5 1.500 1.200 2 2 2.500C10.500 7.500 11 5 12 2z" fill="currentColor"/></svg>';
+let says = null; // so the cat doesn't change its mind every time the page redraws
 function render() {
-  const cur = current(), { w: n, s } = chosen(), w = week(n), done = WEEKS.filter(x => ST['p:' + x.n]).length;
-  $('count').textContent = `${done} of 24 weeks`;
-  $('houses').innerHTML = WEEKS.map(x => {
-    const lit = ST['p:' + x.n] ? 6 : (sesDone(x.n, 1) ? 2 : 0) + (sesDone(x.n, 2) ? 2 : 0), svg = house(x.n, lit);
-    return `<button class="house ${x.n === cur ? 'now' : ''}" data-week="${x.n}" aria-label="Week ${x.n}, ${esc(x.topic)}${ST['p:' + x.n] ? ', passed' : ''}">${svg}<div class="refl">${svg}</div><span class="lab">${x.n}</span></button>`;
-  }).join('');
-  centre();
-  const uniq = [...new Set(lessonFor(n, s).map(q => q.id))].map(byId), last = get('sc:' + n), out = lessonOut();
-  const prompt = buildPrompt(n, s);
-  const kind = s === 3 ? 'Role play and 10 questions' : w.review ? 'Going back over things' : `${itemsOf(n).filter(i => i.ses === s).length} new phrases`;
-  $('next').innerHTML = `${note ? `<div class="fb ${note.bad ? 'no' : 'ok'}" role="status">${note.html}</div>` : ''}<p>Week ${n}, session ${s} of 3</p>` + (out ? `<h1>How did it go?</h1>
-    <p>In ChatGPT, end voice and type "recap". Copy what it sends back, then tap this.</p>
-    <button class="go" id="recapPaste">Paste my recap</button>
-    <div id="byHand" hidden><textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="Hold here and tap Paste"></textarea><div class="fb" id="recapOut" role="status"></div><button class="go" id="recapSave" hidden>Save it</button></div>
-    ${s < 3 ? '<button class="btn wide" data-tick="1">I finished, but I have no recap</button>' : `<p class="lead">No recap? Tap your score out of 10.</p><div class="chips">${['Under 8', '8', '9', '10'].map(x => chip(`data-tick="${x}"`, x)).join('')}</div>`}
-    <a class="btn wide" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Open the lesson again</a>
-    <a class="link pad" href="${esc(askUrl(prompt).replace('https', 'chatgpt'))}">It opened the website, not my app</a>
-    <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${esc(w.topic)}</h1>
-    <p>${kind}.${last !== undefined && !ST['p:' + n] ? ` Last score ${last} out of 10.` : ''}</p>
-    <a class="go" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Start today's lesson</a>
-    <ol class="how"><li>Tap that. ChatGPT opens with your lesson.</li><li>Send it if it hasn't sent itself, then tap ChatGPT's voice button. ChatGPT teaches you out loud.</li><li>Come back here when you're done.</li></ol>
-    <button class="link" id="didIt">I've already done this one</button>`)
-    + (sel ? '<button class="link" data-pick="0">Back to my next session</button>' : '');
-  $('todayList').innerHTML = uniq.map(row).join('');
-  $('promptText').value = prompt;
-  $('cardMsg').textContent = get('f:day') === today() ? 'Done today. You can do another round if you like.' : 'Ten quick ones, difficult words first.';
+  const cur = current(), nx = nextStop(), tw = talkWeek(), s = tw ? stopsOf(tw).find(x => x.kind === 'talk') : nx, xp = xpOn(new Date()), days = streak(), key = [xp, days, s && s.id].join();
+  if (!says || says.key !== key) says = { key, v: catSays(s) };
+  $('stats').innerHTML = `<span class="${xp ? 'hot' : ''}" aria-label="${days} day streak">${FLAME}<b>${days}</b></span><span class="xpbar" aria-label="${xp} of ${goal()} XP today"><i style="width:${Math.min(100, xp / goal() * 100)}%"></i><em>${xp} / ${goal()} XP today</em></span>`;
+  $('scene').innerHTML = `<div class="skyline">${[0, 1, 2, 3, 4, 5, 6].map(i => { const n = Math.min(24, Math.max(1, cur - 1)) + i; return n <= 24 ? house(n, passed(n) ? 6 : n === cur ? 3 : 0) : ''; }).join('')}</div><div class="quay"></div><div class="duo2">${cat('albert', says.v[0] === 'albert' ? says.v[1] : 'sit')}${cat('milly', says.v[0] === 'milly' ? says.v[1] : 'sit')}</div><p class="says ${says.v[0]}">${esc(says.v[2])}</p>`;
+  $('promptText').value = buildPrompt(tw || cur);
+  const flash = note ? `<div class="fb ${note.bad ? 'no' : 'ok'}" role="status">${note.html}</div>` : '';
+  if (tw) {
+    const prompt = buildPrompt(tw), W = week(tw);
+    $('next').innerHTML = flash + `<p>Week ${tw}, speaking with ChatGPT</p>` + (talkOut(tw) ? `<h1>How did it go?</h1>
+      <p>In ChatGPT, end voice and type "recap". Copy what it sends back, then tap this. Anything you found hard comes back in your lessons.</p>
+      <button class="go" id="recapPaste">Paste my recap</button>
+      <div id="byHand" hidden><textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="Hold here and tap Paste"></textarea><div class="fb" id="recapOut" role="status"></div><button class="go" id="recapSave" hidden>Save it</button></div>
+      <button class="btn wide" id="talkedIt">I did it, but I have no recap</button>
+      <a class="btn wide" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Open ChatGPT again</a>
+      <a class="link pad" href="${esc(askUrl(prompt).replace('https', 'chatgpt'))}">It opened the website, not my app</a>
+      <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${esc(W.role.title)}</h1>
+      <p>About 10 minutes out loud, using what you learnt this week. Tap the button, send the message, then tap ChatGPT's voice button.</p>
+      <a class="go" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Talk to ChatGPT</a>
+      <button class="link" id="didIt">I've already done this one</button>
+      ${sel ? '' : '<button class="link" id="skipTalk">Skip it for now</button>'}`)
+      + (sel ? '<button class="link" id="backNext">Back to my next lesson</button>' : '');
+  } else if (nx) {
+    const W = week(nx.w), last = get('sc:' + nx.w);
+    const what = { lesson: () => `${nx.items.length} new phrases, about ${nx.items.length + 1} minutes.`, review: () => 'Nothing new, just going back over things.', practice: () => `The whole week mixed up, then a role play: "${W.role.title}".`, test: () => `10 questions. Get ${PASS} right and the week is done.${last !== undefined ? ` Last time you got ${last}.` : ''}` }[nx.kind]();
+    $('next').innerHTML = `${flash}<p>Week ${nx.w}: ${esc(W.topic)}</p><h1>${nx.name}</h1><p>${esc(what)}</p><button class="go" id="startNext">Start</button>`;
+  } else $('next').innerHTML = `${flash}<h1>That's all 24 weeks</h1><p>Keep it warm with a practice round, or tap any stop below to do it again.</p><button class="go" data-mix="1">Practise</button>`;
+  // The path: this week first, earlier ones folded away
+  const from = nx ? nx.w : 1, before = WEEKS.filter(w => w.n < from), open = $('path').querySelector('details') && $('path').querySelector('details').open;
+  $('path').innerHTML = (before.length ? `<details${open ? ' open' : ''}><summary>Earlier weeks (${before.length})</summary><div class="in">${before.map(weekHtml).join('')}</div></details>` : '') + WEEKS.filter(w => w.n >= from).map(weekHtml).join('') + '<p class="mute center">That\'s the whole canal.</p>';
+  $('cardMsg').textContent = get('f:day') === today() ? 'Flashcards done today.' : '';
   // Words: one flat list, one tap to change week
   const hard = hardOnes(), v = wordView === null ? cur : wordView, x = v && week(v), k = v === 0 ? hard : pool(v);
-  $('chips').innerHTML = chip('data-words="0"', `Difficult (${hard.length})`, v === 0) + WEEKS.filter(y => !y.review).map(y => chip(`data-words="${y.n}"`, `${y.n}. ${y.topic}`, y.n === v, ST['p:' + y.n] ? 'done' : '')).join('');
+  $('chips').innerHTML = chip('data-words="0"', `Difficult (${hard.length})`, v === 0) + WEEKS.filter(y => !y.review).map(y => chip(`data-words="${y.n}"`, `${y.n}. ${y.topic}`, y.n === v, passed(y.n) ? 'done' : '')).join('');
   $('list').innerHTML = (k.length ? k.map(row).join('') : '<p class="mute">Nothing here yet. Anything you get wrong lands here until you get it right twice in a row. Tap a star to add one yourself.</p>');
   $('weekDo').innerHTML = x && v !== cur ? `<button class="btn wide" data-start="${v}">Make week ${v} my current week</button>` : '';
-  preload([...uniq, ...k].map(i => i.nl));
+  if (!$('p-words').hidden) preload(k.map(i => i.nl));
   // Signs
   const home = (cur - 1) % 4, set = signSet === null ? home : signSet, g = SIGNS[set][signAt], src = signSrc(g[0]);
   $('sets').innerHTML = SIGNS.map((_, i) => chip(`data-set="${i}"`, i === home ? `Set ${i + 1}, this week` : `Set ${i + 1}`, i === set)).join('');
@@ -685,7 +663,7 @@ function render() {
   $('signWord').innerHTML = `<h1 lang="nl">${esc(g[0])}</h1><p>${esc(g[1])}</p><p class="mute">Say: ${esc(g[2])}</p>`;
   $('know').textContent = get('g:' + g[0]) ? 'Known. Tap to undo' : 'I know this one';
   $('hands').checked = get('set:hands', false);
-  $('backup').innerHTML = `<p>Week ${cur}, ${esc(week(cur).topic)}. These count the same as a ChatGPT lesson.</p><div class="dots">${[1, 2, 3].map(i => `<button data-run="${cur}-${i}" class="${sesDone(cur, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>`;
+  $('backup').innerHTML = `<p>Week ${cur}, ${esc(week(cur).topic)}. These count towards the week too.</p><div class="dots">${[1, 2, 3].map(i => `<button data-run="${cur}-${i}" class="${sesDone(cur, i) ? 'done' : ''}">Session ${i}</button>`).join('')}</div>`;
   search();
 }
 const toChip = id => requestAnimationFrame(() => { const c = $(id).querySelector('[aria-pressed=true]'); if (c) $(id).scrollLeft = c.offsetLeft - 60; });
@@ -728,31 +706,37 @@ function renderSettings() {
   $('fName').onchange = e => { const v = e.target.value.trim(); if (v) { put('set:name', v); render(); } };
   $('fAge').onchange = e => { const v = Math.round(+e.target.value); if (v > 0 && v < 100) { put('set:age', v); render(); } };
   $('speed').innerHTML = `<div class="chips">${chip('data-voice="f"', 'Female', get('set:voice', 'f') === 'f')}${chip('data-voice="m"', 'Male', get('set:voice', 'f') === 'm')}</div><label>Normal Dutch speed<input type="range" id="fRate" min="60" max="110" step="5" value="${get('set:rate', 90)}"></label><button class="btn" id="tryRate">Hear it</button>`;
+  $('goalBox').innerHTML = `<p>How much counts as a day done?</p><div class="chips">${[[10, '1 lesson'], [20, '2 lessons'], [30, '3 lessons']].map(([v, t]) => chip(`data-goal="${v}"`, t, goal() === v)).join('')}</div><p class="mute">The streak only needs one lesson a day, whatever you pick.</p>`;
+  $('fx').checked = get('set:sound', true);
   $('fRate').onchange = e => put('set:rate', +e.target.value);
   $('tryRate').onclick = () => speak('Ik spreek een beetje Nederlands', 'nl');
 }
 const finish = err => { note = err ? { bad: 1, html: `<p>${esc(err)}</p>` } : note; render(); window.scrollTo(0, 0); if (GH) pushSync(); };
 function takeRecap(t) { // straight from the clipboard. Saves itself unless something looks off
   const r = readRecap(t);
-  if (r.error || r.lost.length || (r.score !== null && r.score + r.wrong.length > 10)) { $('byHand').hidden = false; $('recap').value = t.length < 3000 ? t : ''; checkRecap(); if (!$('recap').value) $('recap').focus(); return; }
+  if (r.error || r.lost.length) { $('byHand').hidden = false; $('recap').value = t.length < 3000 ? t : ''; checkRecap(); if (!$('recap').value) $('recap').focus(); return; }
   const html = describe(r), err = saveRecap(t); note = { html }; finish(err);
 }
 document.addEventListener('click', e => {
   const go = e.target.closest('#go');
   if (go) {
-    const { w, s } = chosen(), L = lessonFor(w, s), t = buildPrompt(w, s);
-    if (copyText(t)) { put(`q:${w}-${s}`, L); note = { html: '<p>If the lesson isn\'t in ChatGPT already, just paste it. It\'s copied for you.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
+    const w = talkWeek(), L = talkItems(w).map(i => ({ id: i.id }));
+    if (copyText(buildPrompt(w))) { put(`q:${w}-3`, L); note = { html: '<p>If it isn\'t in ChatGPT already, just paste it. It\'s copied for you.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
     else { e.preventDefault(); tab('settings'); $('promptBox').open = true; $('promptText').select(); $('promptBox').scrollIntoView(); }
     return;
   }
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, set = signSet === null ? (current() - 1) % 4 : signSet;
-  if (d.a) press(d.a);
+  if (d.p) playTap(d.p);
+  else if (d.a) press(d.a);
+  else if (b.id === 'startNext') playStop(nextStop());
+  else if (d.stop) { const [n, i] = d.stop.split(':'); tapStop(stopsOf(+n)[+i]); }
+  else if (d.mix) playStop({ kind: 'mix', name: 'Practice', w: current() });
+  else if (d.goal) { put('set:goal', +d.goal); renderSettings(); render(); }
   else if (b.id === 'quit') press('quit');
   else if (d.tab) { run1++; hush(); tab(d.tab); }
   else if (d.run) { unlock(); const [n, s] = d.run.split('-'); run(+n, +s); }
   else if (b.id === 'cardGo') { unlock(); cards(); }
   else if (d.say) { run1++; speak(ITEMS[+d.say].nl, 'nl'); }
-  else if (b.id === 'allToday') playAll([...new Set(lessonFor(chosen().w, chosen().s).map(q => q.id))].map(byId), b);
   else if (b.id === 'allWords') playAll(wordView === 0 ? hardOnes() : pool(wordView || current()), b);
   else if (d.star) {
     const it = ITEMS[+d.star], o = ST['i:' + it.id];
@@ -768,27 +752,28 @@ document.addEventListener('click', e => {
   else if (b.id === 'signSay') speak(SIGNS[set][signAt][0], 'nl');
   else if (b.id === 'signSlow') { const f = $('film'), on = f.playbackRate === 1; f.defaultPlaybackRate = f.playbackRate = on ? .5 : 1; b.setAttribute('aria-pressed', on); }
   else if (b.id === 'know') { const k = 'g:' + SIGNS[set][signAt][0]; put(k, get(k) ? 0 : 1); render(); }
-  else if (d.pick) { sel = d.pick === '0' ? null : { w: +d.pick.split('-')[0], s: +d.pick.split('-')[1] }; backOpen = false; note = null; render(); tab('today'); }
-  else if (d.start) { put('set:start', +d.start); const n = +d.start; if (ST['p:' + n]) { delete ST['p:' + n]; put('s:' + n + '-3', 0); } sel = null; note = null; render(); tab('today'); }
-  else if (d.week) { const n = +d.week; $('find').value = ''; wordView = n; render(); if (week(n).review) $('chips').scrollLeft = 0; tab('words'); }
+  else if (b.id === 'backNext') { sel = null; backOpen = false; note = null; render(); window.scrollTo(0, 0); }
+  else if (d.start) { jumpTo(+d.start); tab('today'); }
   else if (b.id === 'didIt') { backOpen = true; note = null; render(); }
-  else if (b.id === 'notYet') { const { w, s } = chosen(); backOpen = false; note = null; if (get(`q:${w}-${s}`)) put(`q:${w}-${s}`, []); render(); }
+  else if (b.id === 'notYet') { const w = talkWeek(); backOpen = false; note = null; if (get(`q:${w}-3`)) put(`q:${w}-3`, []); render(); }
+  else if (b.id === 'skipTalk') { put('t:' + talkWeek(), 2); note = { html: '<p>Skipped. It stays on the path if you want it later.</p>' }; render(); }
+  else if (b.id === 'talkedIt') { const w = talkWeek(); talkDone(w); put(`q:${w}-3`, []); sel = null; draft = null; backOpen = false; beep('win'); note = { html: `<p>Week ${w} speaking done. ${XP.talk} XP.</p>` }; finish(); }
   else if (b.id === 'recapPaste') {
     const hand = () => { $('byHand').hidden = false; $('recap').focus(); };
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(takeRecap).catch(hand); else hand();
   }
   else if (b.id === 'recapSave') { const t = $('recap').value, r = readRecap(t), html = r.error ? '' : describe(r), err = saveRecap(t); note = { html }; finish(err); }
-  else if (d.tick) { // no recap: just move on
-    const { w, s } = chosen(), sc = d.tick === 'Under 8' ? 7 : +d.tick;
-    if (s < 3) { put(`s:${w}-${s}`, 1); note = { html: `<p>Session ${s} ticked off.</p>` }; }
-    else if (sc >= PASS) { put('sc:' + w, sc); put(`s:${w}-3`, 1); put('p:' + w, sc); note = { html: `<p>Week ${w} passed with ${sc} out of 10.</p>` }; }
-    else { if (!ST['p:' + w]) [1, 2].forEach(x => put(`s:${w}-${x}`, 0)); note = { html: `<p>No bother. Week ${w} again.</p>` }; }
-    put(`q:${w}-${s}`, []); sel = null; draft = null; backOpen = false; finish();
-  }
 });
 document.addEventListener('input', e => { if (e.target.id === 'recap') checkRecap(); });
 $('find').addEventListener('input', search);
 $('hands').onchange = e => put('set:hands', e.target.checked);
+$('fx').onchange = e => { put('set:sound', e.target.checked); beep('ok'); };
+// Make a week the one she's on. It starts fresh even if it was done before
+function jumpTo(n) {
+  put('set:start', n);
+  if (passed(n)) { put('p:' + n, 0); [1, 2, 3].forEach(x => put(`s:${n}-${x}`, 0)); stopsOf(n).forEach(s => { if (s.kind !== 'test') put(s.id, 0); }); }
+  sel = null; note = null; render();
+}
 
 /* ---------- GitHub: dutch-lessons.json in the private life-hub-data repo, same access key as the Life hub ---------- */
 const FILE = 'dutch-lessons.json';
