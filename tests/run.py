@@ -61,7 +61,7 @@ try:
             s = m.evaluate("()=>{const s=nextStop();return s&&{id:s.id,kind:s.kind}}")
             if not s or count > 250: break
             count += 1
-            if s['kind'] == 'talk': m.evaluate("()=>{const s=nextStop();s.w%2?talkDone(s.w):put(s.id,2)}"); continue
+            if s['kind'] == 'talk': m.evaluate("()=>{const s=nextStop();s.w%2?talkDone(s):put(s.id,2)}"); continue
             r = m.evaluate("miss=>play1(nextStop(),miss)", 0 if s['kind'] == 'test' else .12)
             if r.get('stuck') or r.get('err') or m.evaluate("id=>{const n=nextStop();return !!n&&n.id===id}", s['id']): print('FAIL', s, r); break
             names |= set(r['seen']); m.evaluate("()=>render()")
@@ -87,8 +87,19 @@ try:
         print('recap:', q.inner_text('#next .fb').replace('\n', ' '), '|', q.evaluate("[get('t:1'),nextStop().id,hardOnes().map(i=>i.nl),xpOn(new Date())].join(' / ')"))
         q.evaluate("()=>{put('t:1',0);render()}"); q.click('#skipTalk'); print('skipped:', q.evaluate("nextStop().id")); q.click('text=Earlier weeks'); q.click('[data-stop="1:6"]'); print('back to it later:', q.inner_text('#next h1')); q.click('#backNext'); q.evaluate("()=>{put('t:1',0);render()}"); q.click('#didIt'); q.click('#talkedIt'); print('no recap:', q.evaluate("[get('t:1'),nextStop().id].join()"))
         q.click('[data-stop="3:0"]'); print('locked:', q.inner_text('#sheet').replace('\n', ' ')); q.click('#sheet [data-v=jump]'); print('jumped:', q.evaluate('nextStop().id'))
-        bad = q.evaluate("""()=>{const o=[];for(const w of WEEKS){sel={w:w.n};const L=talkItems(w.n),t=buildPrompt(w.n);if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+w.n);if(!L.length)o.push('empty '+w.n);for(const x of L)if(!t.includes(x.nl))o.push('missing '+x.id);
-          const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nDone: yes\\nWrong: '+L.map(x=>x.nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==L.length)o.push('recap '+w.n)}sel=null;return o}"""); print('all 24 prompts:', bad or 'ok', '| longest link', q.evaluate('Math.max(...WEEKS.map(w=>askUrl(buildPrompt(w.n)).length))'))
+        bad = q.evaluate("""()=>{const o=[];for(const w of WEEKS){const s=stopsOf(w.n).find(x=>x.kind==='talk'),L=talkItems(s).map(x=>byId(x.id)),t=buildPrompt(s);if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+w.n);if(!L.length)o.push('empty '+w.n);for(const x of L)if(!t.includes(x.nl))o.push('missing '+x.id);
+          const r=readRecap('DUTCH RECAP\\nWeek: '+w.n+'\\nDone: yes\\nWrong: '+L.map(x=>x.nl).join('; ')+'\\nEND');if(r.error||r.lost.length||r.wrong.length!==L.length)o.push('recap '+w.n)}return o}"""); print('all 24 prompts:', bad or 'ok', '| longest link', q.evaluate('Math.max(...WEEKS.map(w=>askUrl(buildPrompt(stopsOf(w.n).find(x=>x.kind==="talk"))).length))'))
+        # ChatGPT on every lesson: after doing one in the app, instead of the app, and again later
+        bad = q.evaluate("""()=>{const o=[];ST={};draft=null;let n=0;for(const w of WEEKS)for(const s of stopsOf(w.n).filter(isLesson)){n++;for(const learnt of[0,1]){put(s.id,learnt);draft=null;const L=talkItems(s).map(x=>byId(x.id)),t=buildPrompt(s),id=s.w+'.'+s.k;
+          if(/undefined|\\{|NaN|null/.test(t))o.push('bad text '+id);if(!L.length||new Set(L).size!==L.length)o.push('list '+id);if(s.items&&!s.items.every(x=>t.includes('= '+x.en)))o.push('new '+id);if(t.includes('tapping answers')!==!!learnt)o.push('intro '+id);
+          if(askUrl(t).length>5600)o.push('long '+id);const r=readRecap('DUTCH RECAP\\nWeek: '+s.w+'\\nLesson: '+s.k+'\\nDone: yes\\nWrong: '+L.map(x=>x.nl).join('; ')+'\\nEND');if(r.error||r.stop!==s||r.lost.length||r.wrong.length!==L.length)o.push('recap '+id)}}ST={};draft=null;return o.length?o:n+' lessons'}"""); print('lesson prompts:', bad)
+        q.evaluate("()=>{ST={};LS(KEY);sel=null;put('s:1-1',1);put('l:1-1',1);put('l:1-3',1);render()}"); print('lesson 3 done in the app:', q.inner_text('#next').replace('\n', ' | ')); q.screenshot(path=out / 'lesson-talk.png'); u.clear(); go()
+        print('knows which lesson:', 'week 1, lesson 3' in q.evaluate('navigator.clipboard.readText()'), q.evaluate("Object.keys(ST).filter(k=>k.startsWith('q:')).join()")); q.reload(); q.wait_for_timeout(400); print('after a reload:', q.inner_text('#next h1'))
+        q.evaluate('t=>navigator.clipboard.writeText(t)', 'DUTCH RECAP\nWeek: 1\nDone: yes\nWrong: tot ziens\nEND'); q.click('#recapPaste'); q.wait_for_timeout(120); print('lesson recap:', q.inner_text('#next').replace('\n', ' | '), q.evaluate("[get('c:1-3'),get('t:1'),nextStop().id,hardOnes().map(i=>i.nl)].join(' / ')")); q.screenshot(path=out / 'lesson-or.png')
+        go(); q.evaluate('t=>navigator.clipboard.writeText(t)', 'DUTCH RECAP\nWeek: 1\nLesson: 4\nDone: yes\nWrong: none\nEND'); q.click('#recapPaste'); q.wait_for_timeout(120); print('taught by ChatGPT:', q.evaluate("[get('l:1-4'),get('c:1-4'),get('s:1-2'),nextStop().id,ST['i:alsjeblieft'].v].join()"), '|', q.inner_text('#next h1'))
+        q.click('[data-stop="1:0"]'); q.wait_for_timeout(50); q.screenshot(path=out / 'again.png'); q.click('#sheet [data-v=talk]'); q.wait_for_timeout(50); print('an old lesson again:', q.inner_text('#next p'), '|', q.inner_text('#next h1')); q.click('#didIt'); q.click('#talkedIt'); print('no recap:', q.evaluate("[get('c:1-1'),nextStop().id].join()"))
+        q.evaluate("()=>{ST={};LS(KEY);put('l:1-1',1);render()}"); q.click('#startNext'); q.wait_for_timeout(80); print('or straight on:', q.is_visible('#play')); q.click('[data-p=x]'); q.click('#sheet [data-v=quit]'); q.wait_for_timeout(80)
+        print('merge keeps lesson talks:', q.evaluate("Object.keys(clean({'c:1-3':{v:1,t:1},'q:1-l3':{v:[],t:1},'c:x':{v:1,t:1}})).join()"))
         # Flashcards, words, signs
         q.evaluate("()=>{put('g:kat',1);clips.length=0}"); q.click('[data-tab=words]'); q.click('#cardGo'); n = 0
         while q.is_hidden('#home') and n < 90:

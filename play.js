@@ -280,14 +280,14 @@ async function playStop(s) {
 }
 const dots = () => { const d = new Date(), t = ymd(d); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `<div class="days">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(l => { const k = ymd(d), on = xpOn(k); d.setDate(d.getDate() + 1); return `<span class="${on ? 'on' : ''}${k === t ? ' today' : ''}">${l}</span>`; }).join('')}</div>`; };
 const confetti = () => `<div class="conf" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${['#ffcf5c', '#d9604c', '#3f8f7f', '#4f86d9', '#fffaf2'][i % 5]};animation-delay:${(i % 9) * .09}s;animation-duration:${1.9 + (i % 5) * .25}s"></i>`).join('')}</div>`;
+function lessonDone(s) { put(s.id, 1); if (s.ses && stopsOf(s.w).filter(x => x.ses === s.ses).every(x => get(x.id, 0))) put(`s:${s.w}-${s.ses}`, 1); }
 async function wrapUp(s, right, asked, missed) {
   const test = s.kind === 'test', ok = !test || right >= PASS, before = xpOn(new Date()), was = passed(s.w);
   if (test) {
     put('sc:' + s.w, right);
     if (ok) { put(`s:${s.w}-3`, 1); put('p:' + s.w, right); if (get('t:' + s.w) === undefined && !was) put('t:' + s.w, 0); }
   } else if (s.id) {
-    put(s.id, 1);
-    if (s.ses && stopsOf(s.w).filter(x => x.ses === s.ses).every(x => get(x.id, 0))) put(`s:${s.w}-${s.ses}`, 1);
+    lessonDone(s);
   }
   const perfect = ok && asked > 0 && right === asked, xp = addXP((ok ? XP[s.kind] : XP.tried) + (perfect ? XP.perfect : 0)), days = streak(), hit = before < goal() && before + xp >= goal();
   if (ok) beep('win');
@@ -320,7 +320,13 @@ function weekHtml(w) {
   }).join('')}</div></section>`;
 }
 async function tapStop(s) {
-  if (stopOpen(s)) { if (s.kind === 'talk') { sel = { w: s.w }; note = null; backOpen = false; render(); window.scrollTo(0, 0); return; } return playStop(s); }
+  const aloud = () => { sel = s; note = null; backOpen = false; render(); window.scrollTo(0, 0); };
+  if (stopOpen(s)) {
+    if (s.kind === 'talk') return aloud();
+    if (!isLesson(s) || !stopDone(s)) return playStop(s);
+    const v = await sheet(`<div class="shcat">${cat('milly', 'happy')}</div><h2>${s.name} again</h2><p>${esc(week(s.w).topic)}</p><button class="cta" data-v="play">In the app</button><button class="link mid" data-v="talk">Out loud with ChatGPT</button><button class="link mid" data-v="">Not now</button>`);
+    return v === 'play' ? playStop(s) : v === 'talk' ? aloud() : undefined;
+  }
   const nx = nextStop(), jump = s.w !== nx.w;
   const v = await sheet(`<div class="shcat">${cat('albert', 'judge')}</div><h2>Not yet</h2><p>${jump ? `You're on week ${nx.w}. Already know this stuff? You can jump ahead.` : `Finish ${esc(nx.name.toLowerCase())} first.`}</p><button class="cta" data-v="">Okay</button>${jump ? `<button class="link mid" data-v="jump">Jump to week ${s.w}</button>` : ''}`);
   if (v === 'jump') { jumpTo(s.w); window.scrollTo(0, 0); }

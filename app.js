@@ -7,7 +7,8 @@ const PASS = 8, QUIZ = 10;
 
 /* ---------- Progress ----------
    Every value is stored with the time it changed (t), so two devices can be merged by keeping the newest.
-   s:1-2 = week 1 session 2, p:1 = week 1 passed, sc:1 = last score, q:1-3 = phrases in the ChatGPT prompt that was copied,
+   s:1-2 = week 1 session 2, p:1 = week 1 passed, sc:1 = last score, q:1-3 = phrases in the ChatGPT prompt that was copied at the end of week 1,
+   q:1-l2 = the same for lesson 2, c:1-2 = lesson 2 done out loud with ChatGPT,
    i:hallo = how a phrase is going, h:hallo = marked difficult by hand, g:kat = sign learnt, f:day = last flashcard day.
    l:, t: and x: are explained in play.js */
 const KEY = 'dutchLessons';
@@ -16,7 +17,7 @@ const LS = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStora
 function clean(d) {
   const o = {};
   if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) {
-    if (/^(s:\d+-[123]|p:\d+|sc:\d+|q:\d+-[123]|l:\d+-[\dp]|t:\d+|x:\d{4}-\d\d-\d\d|[ihg]:.{1,80}|f:day|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
+    if (/^(s:\d+-[123]|p:\d+|sc:\d+|q:\d+-(?:[123]|l\d)|c:\d+-\d|l:\d+-[\dp]|t:\d+|x:\d{4}-\d\d-\d\d|[ihg]:.{1,80}|f:day|set:\w+)$/.test(k) && v && typeof v === 'object' && Number.isFinite(v.t)) o[k] = v;
   }
   return o;
 }
@@ -440,27 +441,43 @@ function house(n, lit) {
   for (let r = rows - 1; r >= 0; r--) for (let i = 0; i < 2; i++, k++) w += `<rect class="w ${k < lit ? 'lit' : ''}" x="${i ? 30 : 11}" y="${(y + 8 + r * gap).toFixed(1)}" width="11" height="${Math.min(17, gap - 6).toFixed(1)}" stroke="#f3ede0" stroke-width="1.500"/>`;
   return `<svg viewBox="0 0 52 150" aria-hidden="true"><path d="${roof}" fill="${c}" stroke="#f3ede0" stroke-opacity=".55" stroke-width="1.200"/>${w}<rect x="20" y="124" width="12" height="26" fill="#12222d" stroke="#f3ede0" stroke-width="1.200"/></svg>`;
 }
-/* ---------- The speaking stop with ChatGPT ---------- */
+/* ---------- Speaking with ChatGPT: every lesson, and the stop at the end of the week ---------- */
 const DAY = 864e5, byId = id => ITEMS.find(i => i.id === id);
-let sel = null; // a speaking stop she tapped on the path, when it isn't the next thing to do
+let sel = null; // a stop she picked to do with ChatGPT, when it isn't the one that comes up by itself
 let draft = null;
-const talkWeek = () => { if (sel) return sel.w; const s = nextStop(); return s && s.kind === 'talk' ? s.w : null; };
+const isLesson = s => s.kind === 'lesson' || s.kind === 'review', canTalk = s => isLesson(s) || s.kind === 'talk';
+const qKey = s => (s.kind === 'talk' ? `q:${s.w}-3` : `q:${s.w}-l${s.k}`);
+const asked = s => { const st = ST[qKey(s)]; return st && Date.now() - st.t < DAY && Array.isArray(st.v) && st.v.length && st.v.every(q => q && byId(q.id)) ? st : null; };
+// Opened in ChatGPT and nobody has said how it went. Kept in the progress, because iPhones often reload the app on the way back
+function talkOut() {
+  let best = null, t = 0;
+  for (const k of Object.keys(ST)) { const m = k.match(/^q:(\d+)-(3|l\d)$/), x = m && stopsOf(+m[1]).find(y => canTalk(y) && qKey(y) === k), st = x && asked(x); if (st && st.t > t) { best = x; t = st.t; } }
+  return best;
+}
+// The lesson she just finished in the app, if she hasn't said it out loud yet
+function unsaid() { const n = nextStop(), x = n && n.i > 0 ? stopsOf(n.w)[n.i - 1] : null; return x && isLesson(x) && get(x.id) && !get(`c:${x.w}-${x.k}`) ? x : null; }
+const talkStop = () => { if (sel) return sel; const n = nextStop(); return talkOut() || (n && n.kind === 'talk' ? n : unsaid()); };
 // Which phrases go in the prompt. Kept for a day once copied, so the recap is matched to the right ones
-function talkItems(w) {
-  const st = ST[`q:${w}-3`];
-  if (st && Date.now() - st.t < DAY && Array.isArray(st.v) && st.v.length && st.v.every(q => q && byId(q.id))) return st.v.map(q => byId(q.id));
-  const hard = hardOnes().slice(0, 5), sig = [w, ...hard.map(i => i.id), myName(), myAge()].join();
+function talkItems(s) {
+  const st = asked(s); if (st) return st.v;
+  const hard = hardOnes(), sig = [s.id, ...hard.map(i => i.id), myName(), myAge()].join();
   if (draft && draft.sig === sig) return draft.v;
-  const mine = week(w).reviewAll ? ITEMS : pool(w), v = [...new Set([...hard, ...(mine.length > 14 ? weakest(mine, 14) : mine)])];
+  const W = week(s.w), has = new Set(), add = (list, as) => list.filter(i => !has.has(i.id)).map(i => { has.add(i.id); return { id: i.id, as }; });
+  let v;
+  if (s.kind === 'talk') { const mine = W.reviewAll ? ITEMS : pool(s.w); v = [...add(hard.slice(0, 5), 'know'), ...add(mine.length > 14 ? weakest(mine, 14) : mine, 'know')]; }
+  else if (s.kind === 'review') {
+    const other = stopsOf(s.w).filter(x => x.kind === 'review' && x !== s).flatMap(x => (asked(x) || { v: [] }).v.map(q => q.id));
+    v = add(weakest((W.reviewAll ? ITEMS : pool(s.w)).filter(i => !other.includes(i.id)), 10), 'back');
+  } else {
+    const earlier = stopsOf(s.w).filter(x => x.kind === 'lesson' && x.k < s.k).flatMap(x => x.items), later = itemsOf(s.w).filter(i => !earlier.includes(i));
+    v = [...add(s.items, 'new'), ...add(hard.filter(i => !later.includes(i)).slice(0, 5), 'hard'), ...add(earlier, 'back')];
+  }
   draft = { sig, v }; return v;
 }
 // The ?q= part matters: ChatGPT's app only takes over links that carry a question. Plain chatgpt.com opens the website
 const askUrl = t => 'https://chatgpt.com/?q=' + encodeURIComponent(t);
 const line = it => `${it.nl} = ${it.en} (say: ${it.say})`;
-function buildPrompt(w) {
-  const W = week(w), R = W.role, L = talkItems(w), hard = L.filter(isHard);
-  return [`You are my Dutch teacher. This is a short speaking session at the end of week ${w}, "${W.topic}". I've already learnt the phrases below in an app, so this is for saying them out loud and using them.`,
-    `RULES
+const TALKRULES = `RULES
 - Speak Netherlands Dutch, the way people do in Amsterdam. Never Flemish.
 - Speak slowly the whole way through. Say each Dutch phrase very slowly first, then at a normal easy pace.
 - I'm a complete beginner. Talk to me in English and only use the Dutch written below.
@@ -468,8 +485,39 @@ function buildPrompt(w) {
 - Do one thing at a time, then stop and wait for me to answer.
 - If I get something wrong, tell me the right version, let me try once more, then move on.
 - Be honest about my pronunciation. If you couldn't make out what I said, ask me to say it again.
-- In the pronunciation notes, kh is the ch in loch, ey is between "may" and "my", uy is "ow" with the lips pushed forward, eu is "ay" with rounded lips, ew is "ee" with rounded lips, aa is a long "ah" and capitals are stressed. Use real Dutch sounds, don't read the notes out.`,
-    `PHRASES I KNOW\n${L.map((it, i) => `${i + 1}. ${line(it)}`).join('\n')}`,
+- In the pronunciation notes, kh is the ch in loch, ey is between "may" and "my", uy is "ow" with the lips pushed forward, eu is "ay" with rounded lips, ew is "ee" with rounded lips, aa is a long "ah" and capitals are stressed. Use real Dutch sounds, don't read the notes out.`;
+const recapAsk = (w, k) => `RECAP
+When we've finished, tell me to end voice and type "recap". When I type it, reply with only this, as plain text, in exactly this format:
+
+DUTCH RECAP
+Week: ${w}
+${k ? `Lesson: ${k}\n` : ''}Done: yes
+Wrong: phrase; phrase
+END
+
+- Done is "no" if we stopped before the end.
+- Wrong lists every phrase I struggled with, using the Dutch exactly as written above, separated by semicolons. If there were none, write "Wrong: none".
+- Be strict and truthful.`;
+const READY = 'Reply to this message with only: "Ready. Tap the voice button." Then start as soon as I speak.';
+const numbered = a => a.map((it, i) => `${i + 1}. ${line(it)}`).join('\n');
+function buildPrompt(s) { return s.kind === 'talk' ? weekPrompt(s.w) : lessonPrompt(s); }
+function lessonPrompt(s) {
+  const W = week(s.w), L = talkItems(s), pick = as => L.filter(q => q.as === as).map(q => byId(q.id)), fresh = pick('new'), hard = pick('hard'), back = pick('back'), rev = s.kind === 'review';
+  const steps = rev ? ['Go through the list. For each one, ask me how to say it in Dutch, then have me say it again after you.', 'Then mix them up and ask me what they mean, or how to say them.']
+    : [...(hard.length ? ['Start with my difficult words. Ask me each one, then practise it with me.'] : []), 'Teach the new ones one by one. Say it, give me the English, and have me repeat it twice.', 'Then mix up the new ones and test me on each, both ways.', ...(back.length ? ['Then ask me easy questions I can answer with today\'s phrases and the ones from earlier this week.'] : [])];
+  return [`You are my Dutch teacher. This is a short voice lesson: week ${s.w}, lesson ${s.k}, "${W.topic}".${get(s.id) ? ' I\'ve just done it by tapping answers in an app, so now I need to say it all out loud.' : ''}`,
+    TALKRULES,
+    ...(fresh.length ? [`NEW TODAY\n${numbered(fresh)}`] : []),
+    rev ? `REVIEW, NOTHING NEW TODAY\n${numbered(back)}` : `MY DIFFICULT WORDS\n${hard.length ? numbered(hard) : 'None yet.'}`,
+    ...(!rev && back.length ? [`FROM EARLIER THIS WEEK, FOR PRACTICE ONLY\n${numbered(back)}`] : []),
+    `HOW TO RUN IT\n${steps.concat('Finish after about 10 minutes.').map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
+    recapAsk(s.w, s.k), READY].join('\n\n');
+}
+function weekPrompt(w) {
+  const W = week(w), R = W.role, L = talkItems(stopsOf(w).find(x => x.kind === 'talk')).map(q => byId(q.id)), hard = L.filter(isHard);
+  return [`You are my Dutch teacher. This is a short speaking session at the end of week ${w}, "${W.topic}". I've already learnt the phrases below in an app, so this is for saying them out loud and using them.`,
+    TALKRULES,
+    `PHRASES I KNOW\n${numbered(L)}`,
     ...(hard.length ? [`THE ONES I FIND HARD\n${hard.map(i => i.nl).join('; ')}`] : []),
     `ROLE PLAY
 Scene: ${R.title}. You play: ${R.who}. Say your line in slow Dutch, then wait for my answer. If I'm stuck, tell me in English what to say.
@@ -479,19 +527,7 @@ ${R.turns.map((t, i) => `${i + 1}. You say: ${fill(t.a)} (${fill(t.en)}) I shoul
 2. Do the role play once and help me through it.
 3. Do the same role play again without helping, unless I'm properly stuck.
 4. Finish with a short chat using only the phrases above. Stop after about 10 minutes in total.`,
-    `RECAP
-When we've finished, tell me to end voice and type "recap". When I type it, reply with only this, as plain text, in exactly this format:
-
-DUTCH RECAP
-Week: ${w}
-Done: yes
-Wrong: phrase; phrase
-END
-
-- Done is "no" if we stopped before the end.
-- Wrong lists every phrase I struggled with, using the Dutch exactly as written above, separated by semicolons. If there were none, write "Wrong: none".
-- Be strict and truthful.`,
-    'Reply to this message with only: "Ready. Tap the voice button." Then start as soon as I speak.'].join('\n\n');
+    recapAsk(w), READY].join('\n\n');
 }
 // Has to finish inside the tap, because ChatGPT opens straight after
 function copyText(t) {
@@ -515,29 +551,40 @@ function readRecap(text) {
   const w = parseInt(f('Week'), 10);
   if (!(w >= 1 && w <= 24)) return { error: 'I can\'t find a week in that. Paste the whole recap, starting at "DUTCH RECAP".' };
   // Wrong can be on one line or a list underneath
-  const m = t.match(/^[ \t-]*Wrong[ \t]*:([\s\S]*?)(?=^[ \t]*END\b|^[ \t-]*(?:Week|Session|Done|Score)[ \t]*:|(?![\s\S]))/im);
+  const m = t.match(/^[ \t-]*Wrong[ \t]*:([\s\S]*?)(?=^[ \t]*END\b|^[ \t-]*(?:Week|Lesson|Session|Done|Score)[ \t]*:|(?![\s\S]))/im);
   if (!m) return { error: 'The "Wrong" line is missing. Ask ChatGPT for the recap again.' };
   const wrong = [], lost = [];
   if (!/^\s*[-•]?\s*(none|geen|nothing|n\/a|-)?\s*\.?\s*$/i.test(m[1])) for (const part of m[1].split(/[;|\n]/).map(x => x.replace(/^[\s\-•\d.)]+/, '').trim()).filter(Boolean)) {
     const it = findItem(part), bits = it ? [part] : part.split(',').map(x => x.trim()).filter(Boolean);
     for (const b of bits) { const x = findItem(b); if (x) { if (!wrong.includes(x)) wrong.push(x); } else lost.push(b); }
   }
-  return { w, done: !/^n/i.test(f('Done') || 'yes'), wrong, lost };
+  // If ChatGPT leaves out the lesson number, it's the lesson that was sent, unless the end of the week was sent too
+  const S = stopsOf(w), l = parseInt(f('Lesson'), 10), end = S.find(x => x.kind === 'talk'), out = talkOut();
+  const stop = S.find(x => isLesson(x) && x.k === l) || (sel && sel.w === w ? sel : out && out.w === w && !asked(end) ? out : end);
+  return { w, stop, done: !/^n/i.test(f('Done') || 'yes'), wrong, lost };
 }
+const talkName = s => (s.kind === 'talk' ? `Week ${s.w} speaking` : `Week ${s.w}, lesson ${s.k} with ChatGPT`);
 function describe(r) {
-  const o = [`<b>Week ${r.w} speaking${r.done ? ' done' : ''}</b>`];
+  const o = [`<b>${talkName(r.stop)}${r.done ? ' done' : ''}</b>`];
   if (!r.done) o.push('You stopped early, so it isn\'t ticked off. The hard ones still get saved.');
   o.push(r.wrong.length ? 'These will come back in your lessons: ' + r.wrong.map(i => esc(i.nl)).join('; ') : 'Nothing to bring back.');
   if (r.lost.length) o.push('Not in your lessons, so skipped: ' + r.lost.map(esc).join('; '));
   return o.map(x => `<p>${x}</p>`).join('');
 }
-function talkDone(w) { put('t:' + w, 1); addXP(XP.talk); }
+function talkDone(s) {
+  if (s.kind === 'talk') { put(s.id, 1); return addXP(XP.talk); }
+  const learnt = !get(s.id); put(`c:${s.w}-${s.k}`, 1);
+  if (learnt) lessonDone(s); // ChatGPT taught it, so it counts as the lesson
+  return addXP(XP.lesson);
+}
 function saveRecap(text) {
   const r = readRecap(text); if (r.error) return r.error;
-  const k = `q:${r.w}-3`, asked = [...new Set((get(k, []) || []).map(q => q && q.id))].map(byId).filter(Boolean);
-  if (!asked.length && LG(KEY + '-last') === text.trim()) return 'You\'ve already saved this one.';
+  const k = qKey(r.stop), sent = (get(k, []) || []).filter(q => q && byId(q.id));
+  if (!sent.length && LG(KEY + '-last') === text.trim()) return 'You\'ve already saved this one.';
+  // New phrases ChatGPT taught and didn't list as wrong count as met
+  if (r.done && isLesson(r.stop) && !get(r.stop.id)) sent.filter(q => q.as !== 'back').map(q => byId(q.id)).forEach(i => { if (!r.wrong.includes(i)) record(i, true); });
   r.wrong.forEach(i => record(i, false));
-  if (r.done) talkDone(r.w);
+  if (r.done) talkDone(r.stop);
   put(k, []); LS(KEY + '-last', text.trim()); sel = null; draft = null; backOpen = false;
   return null;
 }
@@ -602,12 +649,10 @@ const slug = t => t.replace(/ /g, '-'), signSrc = t => 'signs/' + slug(t) + '.mp
 const FRONT_ONLY = ['ja', 'nee', 'zus'], duo = t => !FRONT_ONLY.includes(t);
 const chip = (attr, text, on, extra) => `<button class="chip ${extra || ''}" ${attr} aria-pressed="${!!on}">${esc(text)}</button>`;
 let wordView = null, signSet = null, signAt = 0, backOpen = false, note = null;
-// A speaking stop is "out" once its prompt has been copied and nobody has said how it went
-const talkOut = w => { const st = ST[`q:${w}-3`]; return backOpen || !!(st && Array.isArray(st.v) && st.v.length && Date.now() - st.t < DAY); };
-function catSays(s) {
+function catSays(s, aloud) {
   const xp = xpOn(new Date()), n = streak();
   if (xp >= goal()) return ['albert', 'happy', oneOf(['Goal done. I also have a goal. It\'s dinner.', 'That\'s today sorted. Sit down so I can sit on you.', 'Done for today. More if you like. I\'ll be asleep.'])];
-  if (s && s.kind === 'talk') return ['milly', 'happy', 'Out loud this time. You\'ll be grand.'];
+  if (aloud) return ['milly', 'happy', 'Out loud this time. You\'ll be grand.'];
   if (s && s.kind === 'test') return ['albert', 'judge', 'I\'ll be watching this one.'];
   if (!everPlayed()) return ['milly', 'happy', 'Hoi! It\'s a few taps and a few minutes. Off we go.'];
   if (!n) return ['albert', 'judge', 'Oh. You\'re back.'];
@@ -617,31 +662,33 @@ function catSays(s) {
 const FLAME = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 1.500-4.500 2.500-6 .5 1.500 1.200 2 2 2.500C10.500 7.500 11 5 12 2z" fill="currentColor"/></svg>';
 let says = null; // so the cat doesn't change its mind every time the page redraws
 function render() {
-  const cur = current(), nx = nextStop(), tw = talkWeek(), s = tw ? stopsOf(tw).find(x => x.kind === 'talk') : nx, xp = xpOn(new Date()), days = streak(), key = [xp, days, s && s.id].join();
-  if (!says || says.key !== key) says = { key, v: catSays(s) };
+  const cur = current(), nx = nextStop(), tk = talkStop(), xp = xpOn(new Date()), days = streak(), key = [xp, days, !!tk, (tk || nx || {}).id].join();
+  if (!says || says.key !== key) says = { key, v: catSays(tk || nx, !!tk) };
   $('stats').innerHTML = `<span class="${xp ? 'hot' : ''}" aria-label="${days} day streak">${FLAME}<b>${days}</b></span><span class="xpbar" aria-label="${xp} of ${goal()} XP today"><i style="width:${Math.min(100, xp / goal() * 100)}%"></i><em>${xp} / ${goal()} XP today</em></span>`;
   $('scene').innerHTML = `<div class="skyline">${[0, 1, 2, 3, 4, 5, 6].map(i => { const n = Math.min(24, Math.max(1, cur - 1)) + i; return n <= 24 ? house(n, passed(n) ? 6 : n === cur ? 3 : 0) : ''; }).join('')}</div><div class="quay"></div><div class="duo2">${cat('albert', says.v[0] === 'albert' ? says.v[1] : 'sit')}${cat('milly', says.v[0] === 'milly' ? says.v[1] : 'sit')}</div><p class="says ${says.v[0]}">${esc(says.v[2])}</p>`;
-  $('promptText').value = buildPrompt(tw || cur);
+  $('promptText').value = buildPrompt(tk || (nx && canTalk(nx) ? nx : stopsOf(cur).find(x => x.kind === 'talk')));
   const flash = note ? `<div class="fb ${note.bad ? 'no' : 'ok'}" role="status">${note.html}</div>` : '';
-  if (tw) {
-    const prompt = buildPrompt(tw), W = week(tw);
-    $('next').innerHTML = flash + `<p>Week ${tw}, speaking with ChatGPT</p>` + (talkOut(tw) ? `<h1>How did it go?</h1>
+  const chat = (x, cls, text) => `<a class="${cls}" id="go" data-talk="${x.w}:${x.i}" href="${esc(askUrl(buildPrompt(x)))}" target="_blank" rel="noopener">${text}</a>`, low = x => esc(x.name.toLowerCase());
+  if (tk) {
+    const end = tk.kind === 'talk';
+    $('next').innerHTML = flash + `<p>Week ${tk.w}, ${end ? 'speaking' : low(tk)} with ChatGPT</p>` + (backOpen || asked(tk) ? `<h1>How did it go?</h1>
       <p>In ChatGPT, end voice and type "recap". Copy what it sends back, then tap this. Anything you found hard comes back in your lessons.</p>
       <button class="go" id="recapPaste">Paste my recap</button>
       <div id="byHand" hidden><textarea id="recap" rows="5" aria-label="Paste the recap here" placeholder="Hold here and tap Paste"></textarea><div class="fb" id="recapOut" role="status"></div><button class="go" id="recapSave" hidden>Save it</button></div>
       <button class="btn wide" id="talkedIt">I did it, but I have no recap</button>
-      <a class="btn wide" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Open ChatGPT again</a>
-      <a class="link pad" href="${esc(askUrl(prompt).replace('https', 'chatgpt'))}">It opened the website, not my app</a>
-      <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${esc(W.role.title)}</h1>
-      <p>About 10 minutes out loud, using what you learnt this week. Tap the button, send the message, then tap ChatGPT's voice button.</p>
-      <a class="go" id="go" href="${esc(askUrl(prompt))}" target="_blank" rel="noopener">Talk to ChatGPT</a>
+      ${chat(tk, 'btn wide', 'Open ChatGPT again')}
+      <a class="link pad" href="${esc(askUrl(buildPrompt(tk)).replace('https', 'chatgpt'))}">It opened the website, not my app</a>
+      <button class="link" id="notYet">I haven't started it yet</button>` : `<h1>${end ? esc(week(tk.w).role.title) : 'Now say it out loud'}</h1>
+      <p>${end ? 'About 10 minutes out loud, using what you learnt this week.' : `The ${low(tk)} phrases again, but talking. About 10 minutes.`} Tap the button, send the message, then tap ChatGPT's voice button.</p>
+      ${chat(tk, 'go', 'Talk to ChatGPT')}
+      ${!sel && !end && nx ? `<button class="btn wide" id="startNext">Go on to ${low(nx)}</button>` : ''}
       <button class="link" id="didIt">I've already done this one</button>
-      ${sel ? '' : '<button class="link" id="skipTalk">Skip it for now</button>'}`)
+      ${sel || !end ? '' : '<button class="link" id="skipTalk">Skip it for now</button>'}`)
       + (sel ? '<button class="link" id="backNext">Back to my next lesson</button>' : '');
   } else if (nx) {
     const W = week(nx.w), last = get('sc:' + nx.w);
     const what = { lesson: () => `${nx.items.length} new phrases, about ${nx.items.length + 1} minutes.`, review: () => 'Nothing new, just going back over things.', practice: () => `The whole week mixed up, then a role play: "${W.role.title}".`, test: () => `10 questions. Get ${PASS} right and the week is done.${last !== undefined ? ` Last time you got ${last}.` : ''}` }[nx.kind]();
-    $('next').innerHTML = `${flash}<p>Week ${nx.w}: ${esc(W.topic)}</p><h1>${nx.name}</h1><p>${esc(what)}</p><button class="go" id="startNext">Start</button>`;
+    $('next').innerHTML = `${flash}<p>Week ${nx.w}: ${esc(W.topic)}</p><h1>${nx.name}</h1><p>${esc(what)}</p><button class="go" id="startNext">Start</button>${isLesson(nx) ? chat(nx, 'btn wide', 'Learn it with ChatGPT instead') : ''}`;
   } else $('next').innerHTML = `${flash}<h1>That's all 24 weeks</h1><p>Keep it warm with a practice round, or tap any stop below to do it again.</p><button class="go" data-mix="1">Practise</button>`;
   // The path: this week first, earlier ones folded away
   const from = nx ? nx.w : 1, before = WEEKS.filter(w => w.n < from), open = $('path').querySelector('details') && $('path').querySelector('details').open;
@@ -720,9 +767,9 @@ function takeRecap(t) { // straight from the clipboard. Saves itself unless some
 document.addEventListener('click', e => {
   const go = e.target.closest('#go');
   if (go) {
-    const w = talkWeek(), L = talkItems(w).map(i => ({ id: i.id }));
-    if (copyText(buildPrompt(w))) { put(`q:${w}-3`, L); note = { html: '<p>If it isn\'t in ChatGPT already, just paste it. It\'s copied for you.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
-    else { e.preventDefault(); tab('settings'); $('promptBox').open = true; $('promptText').select(); $('promptBox').scrollIntoView(); }
+    const [w, i] = go.dataset.talk.split(':'), x = stopsOf(+w)[+i], L = talkItems(x), t = buildPrompt(x);
+    if (copyText(t)) { put(qKey(x), L); note = { html: '<p>If it isn\'t in ChatGPT already, just paste it. It\'s copied for you.</p>' }; setTimeout(() => { render(); if (GH) pushSync(); }, 400); }
+    else { e.preventDefault(); $('promptText').value = t; tab('settings'); $('promptBox').open = true; $('promptText').select(); $('promptBox').scrollIntoView(); }
     return;
   }
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, set = signSet === null ? (current() - 1) % 4 : signSet;
@@ -754,10 +801,10 @@ document.addEventListener('click', e => {
   else if (b.id === 'know') { const k = 'g:' + SIGNS[set][signAt][0]; put(k, get(k) ? 0 : 1); render(); }
   else if (b.id === 'backNext') { sel = null; backOpen = false; note = null; render(); window.scrollTo(0, 0); }
   else if (d.start) { jumpTo(+d.start); tab('today'); }
-  else if (b.id === 'didIt') { backOpen = true; note = null; render(); }
-  else if (b.id === 'notYet') { const w = talkWeek(); backOpen = false; note = null; if (get(`q:${w}-3`)) put(`q:${w}-3`, []); render(); }
-  else if (b.id === 'skipTalk') { put('t:' + talkWeek(), 2); note = { html: '<p>Skipped. It stays on the path if you want it later.</p>' }; render(); }
-  else if (b.id === 'talkedIt') { const w = talkWeek(); talkDone(w); put(`q:${w}-3`, []); sel = null; draft = null; backOpen = false; beep('win'); note = { html: `<p>Week ${w} speaking done. ${XP.talk} XP.</p>` }; finish(); }
+  else if (b.id === 'didIt') { sel = talkStop(); backOpen = true; note = null; render(); }
+  else if (b.id === 'notYet') { const x = talkStop(); backOpen = false; note = null; if (get(qKey(x))) put(qKey(x), []); render(); }
+  else if (b.id === 'skipTalk') { put(talkStop().id, 2); note = { html: '<p>Skipped. It stays on the path if you want it later.</p>' }; render(); }
+  else if (b.id === 'talkedIt') { const x = talkStop(), xp = talkDone(x); put(qKey(x), []); sel = null; draft = null; backOpen = false; beep('win'); note = { html: `<p>${talkName(x)} done. ${xp} XP.</p>` }; finish(); }
   else if (b.id === 'recapPaste') {
     const hand = () => { $('byHand').hidden = false; $('recap').focus(); };
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(takeRecap).catch(hand); else hand();
@@ -771,7 +818,7 @@ $('fx').onchange = e => { put('set:sound', e.target.checked); beep('ok'); };
 // Make a week the one she's on. It starts fresh even if it was done before
 function jumpTo(n) {
   put('set:start', n);
-  if (passed(n)) { put('p:' + n, 0); [1, 2, 3].forEach(x => put(`s:${n}-${x}`, 0)); stopsOf(n).forEach(s => { if (s.kind !== 'test') put(s.id, 0); }); }
+  if (passed(n)) { put('p:' + n, 0); [1, 2, 3].forEach(x => put(`s:${n}-${x}`, 0)); stopsOf(n).forEach(s => { if (s.kind !== 'test') put(s.id, 0); if (isLesson(s)) put(`c:${n}-${s.k}`, 0); }); }
   sel = null; note = null; render();
 }
 
